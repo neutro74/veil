@@ -43,6 +43,7 @@
       <label>Experience (place ID)<input id="place" value="189707" inputmode="numeric"></label>
       <label>Renderer<select id="renderer"><option value="webgl" selected>WebGL 2 (recommended on a 2 GB iGPU)</option><option value="auto">Auto (WebGPU, then WebGL 2)</option><option value="webgpu">WebGPU</option></select></label>
       <p class="note">WebGPU asks the engine for ~2 GB of WebAssembly memory. On a 2 GB iGPU it can lose the device with <code>VK_ERROR_OUT_OF_DEVICE_MEMORY</code>; switch to WebGL 2. The two <code>.wasm.br</code>/<code>.wasm.gz</code> 404s before the plain <code>.wasm</code> are normal fallbacks.</p>
+      <p class="note">The page uses the GPU the browser chose. The OpenCode browser is pinned to <code>renderD128</code> (AMD iGPU). To force the RTX 3050 on this machine:<br><code>chromium-browser --user-data-dir=/tmp/roblox-nvidia --ozone-platform=wayland --render-node-override=/dev/dri/renderD129 --use-angle=vulkan --enable-features=Vulkan,WebGPU --enable-unsafe-webgpu http://localhost:8790/roblox-test/</code></p>
       <label>Game connection<select id="conn"><option value="auto">Auto (direct, then Wisp)</option><option value="direct">Direct to Roblox</option><option value="wisp">Always through Wisp</option></select></label>
       <div class="row">
         <button class="quiet" id="signin">Open Roblox sign-in</button>
@@ -69,18 +70,26 @@
   info.veilSession = !!(() => { try { return localStorage.getItem('shroud:auth'); } catch { return false; } })();
   info.relayKey = null;
   function draw() { $('device').textContent = JSON.stringify(info, null, 2); renderWarnings(); }
+  function chooseRenderer() {
+    const sel = $('renderer');
+    if (sel.dataset.user) return; // keep an explicit choice
+    if (info.webgl === 'unavailable') sel.value = 'webgpu';
+    else if (/nvidia|ampere/i.test(String(info.webgpu))) sel.value = 'webgpu';
+    else if (/amd|radeon/i.test(String(info.webgpu))) sel.value = 'webgl';
+  }
+  function finishGpu() { chooseRenderer(); draw(); save(); }
   fetch('/health').then((r) => r.json()).then((h) => { info.relayKey = !!h.key; draw(); }).catch(() => { info.relayKey = null; draw(); });
   draw();
   (async () => {
     try {
-      if (!navigator.gpu) { info.webgpu = 'navigator.gpu unavailable'; draw(); return; }
+      if (!navigator.gpu) { info.webgpu = 'navigator.gpu unavailable'; finishGpu(); return; }
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-      if (!adapter) { info.webgpu = 'no adapter'; draw(); return; }
+      if (!adapter) { info.webgpu = 'no adapter'; finishGpu(); return; }
       const i = adapter.info || {};
       info.webgpu = [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' / ') || 'adapter available';
       info.webgpuFeatures = [...adapter.features].slice(0, 8);
-      draw();
-    } catch (e) { info.webgpu = 'error: ' + e.message; draw(); }
+      finishGpu();
+    } catch (e) { info.webgpu = 'error: ' + e.message; finishGpu(); }
   })();
   function renderWarnings() {
     const warnings = [];
@@ -107,6 +116,7 @@
     if (w) s.wispUrl = w;
     localStorage.setItem('webblox:settings', JSON.stringify(s));
   }
+  $('renderer').addEventListener('change', () => { $('renderer').dataset.user = '1'; save(); });
   $('signin').onclick = () => { save(); window.open('/games/roblox/', '_blank', 'noopener'); };
   $('start').onclick = () => {
     save();
