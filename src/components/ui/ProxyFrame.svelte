@@ -1,21 +1,32 @@
 <script>
   // A page through the proxy outside the browser's tabs (a game in the Games Shard, say).
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { settings } from '../../lib/state.svelte.js';
   import { prepare, attach } from '../../lib/engines.js';
 
   let { url, onload = null, reloadKey = 0, iframe = $bindable(), title = 'Game', allow = 'fullscreen; autoplay; gamepad; pointer-lock; clipboard-write' } = $props();
   let handle = null;
+  let dead = false;
   let error = $state('');
 
   onMount(async () => {
     try {
       await prepare(settings.engine);
-      handle = await attach(iframe, settings.engine);
+      const h = await attach(iframe, settings.engine);
+      if (dead) {
+        h.dispose?.();
+        return;
+      }
+      handle = h;
       handle.go(url);
     } catch (e) {
       error = e.message || String(e);
     }
+  });
+  onDestroy(() => {
+    dead = true;
+    handle?.dispose?.();
+    handle = null;
   });
   $effect(() => {
     reloadKey;

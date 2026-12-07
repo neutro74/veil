@@ -7,3 +7,7 @@ src/lib/assets.gen.js
 run/
 *.log
 build/
+public/games/
+public/emulatorjs/
+.cache/
+data/

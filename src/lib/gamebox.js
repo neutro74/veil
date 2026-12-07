@@ -1,6 +1,8 @@
-// The games in the Games Shard: GameBox's packed games, which run in Veil's own player (public/play/) with
-// their engines and packs loaded from the neutro74/gb-build repository, and Garry's Web, which runs on its
-// own engine (with its addons, workshop and servers) under the same player. Art comes from Steam through the Pi.
+// The games in the Games Shard. GameBox's built-in games run in Veil's own player (public/play/) with their
+// engines and packs loaded from the neutro74/gb-build repository; Garry's Web runs on its own engine.
+// Web ports (Eaglercraft, Skate 3, the emulated classics and the rest) are downloaded at build time by
+// scripts/vendor-games.mjs into public/games/<id>/ and run in the same player as a same-origin frame.
+// Art comes from Steam through the Pi for appid games, or from public/covers/ for the ports.
 import { wispUrl, BASE, asset } from './engines.js';
 import { ASSETS } from './assets.gen.js';
 import { account } from './account.svelte.js';
@@ -10,6 +12,7 @@ export const GARRYS_WEB_ROOT = 'https://cdn.staticdelivr.com/gh/neutro74/garrys-
 export const GARRYS_WEB = GARRYS_WEB_ROOT + 'web/index.html';
 
 export const GAMES = [
+  // GameBox: the Source games, Terraria and Deltarune.
   { id: 'hl2', title: 'Half-Life 2', appid: 220, year: 2004, kind: 'Shooter', about: 'Gordon Freeman returns to a City 17 under alien rule. The physics, the gravity gun, the ride.' },
   { id: 'gmod', title: "Garry's Mod", appid: 4000, year: 2006, kind: 'Sandbox', about: 'Build anything with the Source engine’s props and tools, with friends. Runs on Garry’s Web, with its addons, workshop and servers.', gweb: true },
   { id: 'portal', title: 'Portal', appid: 400, year: 2007, kind: 'Puzzle', about: 'Think with portals through Aperture Science’s test chambers, with GLaDOS watching.' },
@@ -21,6 +24,36 @@ export const GAMES = [
   { id: 'bshift', title: 'Half-Life: Blue Shift', appid: 130, year: 2001, kind: 'Shooter', about: 'Black Mesa through the eyes of security guard Barney Calhoun.' },
   { id: 'terraria', title: 'Terraria', appid: 105600, year: 2011, kind: 'Sandbox', about: 'Dig, build, fight and explore a 2D world full of bosses and loot.' },
   { id: 'deltarune', title: 'Deltarune', appid: 1671210, year: 2018, kind: 'RPG', about: 'Toby Fox’s RPG of a dark world under the school, where nobody has to die.' },
+
+  // Eaglercraft: self-hosted official offline builds, chunked by the vendor script. Multiplayer is the
+  // client's own WebSocket path to the public Eagler relays, so it must stay a plain same-origin frame.
+  { id: 'mc-263', title: 'Minecraft 26.3', year: 2026, kind: 'Sandbox', port: 'Eaglercraft', web: 'games/mc-263/', cover: 'covers/mc-263.jpg', hero: 'covers/mc-263-hero.jpg', about: 'Minecraft’s newest blocks, mobs and biomes, as Eaglercraft 26.3. Multiplayer through the public Eagler relays.' },
+  { id: 'mc-188', title: 'Minecraft 1.8.8', year: 2014, kind: 'Sandbox', port: 'Eaglercraft', web: 'games/mc-188/', cover: 'covers/mc-188.jpg', hero: 'covers/mc-188-hero.jpg', about: 'The 1.8.8 combat and building era, as EaglercraftX. Multiplayer through the public Eagler relays.' },
+  { id: 'mc-1122', title: 'Minecraft 1.12.2', year: 2017, kind: 'Sandbox', port: 'Eaglercraft', web: 'games/mc-1122/', cover: 'covers/mc-1122.jpg', hero: 'covers/mc-1122-hero.jpg', about: 'The World of Color update: concrete, terracotta, parrots and the recipe book, in the browser.' },
+  { id: 'mc-152', title: 'Minecraft 1.5.2', year: 2013, kind: 'Sandbox', port: 'Eaglercraft', web: 'games/mc-152/', cover: 'covers/mc-152.jpg', hero: 'covers/mc-152-hero.jpg', about: 'The original Eaglercraft: the Redstone-update era, light on hardware and still loved on school Chromebooks.' },
+
+  // Eaglercraft 1.6.4 modpacks. Each archive carries a self-contained offline HTML; only that file is shipped.
+  { id: 'mc-mod-ultimate', title: 'Minecraft 1.6.4 Ultimate', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-ultimate/', cover: 'covers/mc-mod-ultimate.jpg', hero: 'covers/mc-mod-ultimate-hero.jpg', about: 'Eaglercraft 1.6.4 with the Ultimate modpack: the kitchen-sink pack of the 1.6.4 era.' },
+  { id: 'mc-mod-magic', title: 'Minecraft 1.6.4 Magic', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-magic/', cover: 'covers/mc-mod-magic.jpg', hero: 'covers/mc-mod-magic-hero.jpg', about: 'Eaglercraft 1.6.4 with the Magic modpack: Thaumcraft, Ars Magica and the rest of the arcane set.' },
+  { id: 'mc-mod-tech', title: 'Minecraft 1.6.4 Tech', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-tech/', cover: 'covers/mc-mod-tech.jpg', hero: 'covers/mc-mod-tech-hero.jpg', about: 'Eaglercraft 1.6.4 with the Tech modpack: industrial machines, power and automation.' },
+  { id: 'mc-mod-skyfactory', title: 'Minecraft 1.6.4 SkyFactory', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-skyfactory/', cover: 'covers/mc-mod-skyfactory.jpg', hero: 'covers/mc-mod-skyfactory-hero.jpg', about: 'Eaglercraft 1.6.4 with SkyFactory: start on a tree in the void and build a factory island.' },
+  { id: 'mc-mod-explore', title: 'Minecraft 1.6.4 Explore', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-explore/', cover: 'covers/mc-mod-explore.jpg', hero: 'covers/mc-mod-explore-hero.jpg', about: 'Eaglercraft 1.6.4 with the Explore modpack: new biomes, dungeons and things to find.' },
+  { id: 'mc-mod-lite', title: 'Minecraft 1.6.4 Lite', year: 2013, kind: 'Modded', port: 'Eaglercraft modpack', web: 'games/mc-mod-lite/', cover: 'covers/mc-mod-lite.jpg', hero: 'covers/mc-mod-lite-hero.jpg', about: 'Eaglercraft 1.6.4 with the Lite modpack: a small, fast set for weaker machines.' },
+  { id: 'mc-mod-vanilla', title: 'Minecraft 1.6.4 Vanilla', year: 2013, kind: 'Sandbox', port: 'Eaglercraft modpack', web: 'games/mc-mod-vanilla/', cover: 'covers/mc-mod-vanilla.jpg', hero: 'covers/mc-mod-vanilla-hero.jpg', about: 'Eaglercraft 1.6.4, unmodded: the plain 1.6.4 client in the browser.' },
+
+  // Skate 3: the open-source Rust engine rebuilt for WebGPU; the engine is self-hosted and its map data streams.
+  { id: 'skate3', title: 'Skate 3', year: 2010, kind: 'Sports', port: 'Fan port', web: 'games/skate3/', cover: 'covers/skate3.jpg', hero: 'covers/skate3-hero.jpg', about: 'A fan-made Rust and WebGPU rebuild of Skate 3’s FlickIt skating in Port Carverton. Not EA’s code, and it needs WebGPU.' },
+
+  // Emulated classics: EmulatorJS + the ROM, both served from this app.
+  { id: 'emu-nes-smb3', title: 'Super Mario Bros. 3', year: 1988, kind: 'Platformer', port: 'NES', web: 'games/emu-nes-smb3/', cover: 'covers/emu-nes-smb3.jpg', hero: 'covers/emu-nes-smb3-hero.jpg', about: 'Mario’s leaf-tailed 1988 adventure across eight worlds, with the Tanooki suit and the Koopalings.' },
+  { id: 'emu-nes-zelda', title: 'The Legend of Zelda', year: 1986, kind: 'Adventure', port: 'NES', web: 'games/emu-nes-zelda/', cover: 'covers/emu-nes-zelda.jpg', hero: 'covers/emu-nes-zelda-hero.jpg', about: 'The original open-world quest: nine dungeons, the Triforce, and a sword you have to find yourself.' },
+  { id: 'emu-snes-smw', title: 'Super Mario World', year: 1990, kind: 'Platformer', port: 'SNES', web: 'games/emu-snes-smw/', cover: 'covers/emu-snes-smw.jpg', hero: 'covers/emu-snes-smw-hero.jpg', about: 'Dinosaur Land, Yoshi, the Cape Feather and the Star Road, in the 16-bit Mario that set the template.' },
+  { id: 'emu-snes-alttp', title: 'A Link to the Past', year: 1991, kind: 'Adventure', port: 'SNES', web: 'games/emu-snes-alttp/', cover: 'covers/emu-snes-alttp.jpg', hero: 'covers/emu-snes-alttp-hero.jpg', about: 'Link’s 16-bit quest through Hyrule and the Dark World, with the Master Sword and the seven maidens.' },
+  { id: 'emu-snes-metroid', title: 'Super Metroid', year: 1994, kind: 'Action', port: 'SNES', web: 'games/emu-snes-metroid/', cover: 'covers/emu-snes-metroid.jpg', hero: 'covers/emu-snes-metroid-hero.jpg', about: 'Samus on Zebes: the map, the upgrades and the atmosphere that made the search-action genre.' },
+  { id: 'emu-n64-sm64', title: 'Super Mario 64', year: 1996, kind: 'Platformer', port: 'N64', web: 'games/emu-n64-sm64/', cover: 'covers/emu-n64-sm64.jpg', hero: 'covers/emu-n64-sm64-hero.jpg', about: 'Princess Peach’s castle and 120 Power Stars, in the game that wrote the 3D platformer rulebook.' },
+  { id: 'emu-n64-oot', title: 'Ocarina of Time', year: 1998, kind: 'Adventure', port: 'N64', web: 'games/emu-n64-oot/', cover: 'covers/emu-n64-oot.jpg', hero: 'covers/emu-n64-oot-hero.jpg', about: 'Link’s time-travelling quest across Hyrule, from the Great Deku Tree to the battle with Ganon.' },
+  { id: 'emu-gb-tetris', title: 'Tetris', year: 1989, kind: 'Puzzle', port: 'Game Boy', web: 'games/emu-gb-tetris/', cover: 'covers/emu-gb-tetris.jpg', hero: 'covers/emu-gb-tetris-hero.jpg', about: 'The Game Boy pack-in that sold the handheld: line clears, the Rocket and the endless chase for a higher score.' },
+  { id: 'emu-gba-emerald', title: 'Pokémon Emerald', year: 2004, kind: 'RPG', port: 'GBA', web: 'games/emu-gba-emerald/', cover: 'covers/emu-gba-emerald.jpg', hero: 'covers/emu-gba-emerald-hero.jpg', about: 'Hoenn, Team Aqua and Magma, and the Battle Frontier: the definitive third version of Gen III.' },
 ];
 
 // Steam art, fetched and kept by the Pi.
@@ -31,9 +64,31 @@ export function artBase(appid) {
 }
 export const art = (appid, file) => `${artBase(appid)}/${file}`;
 
+// A game's card image, hero banner and (optional) wordmark. Steam games use the Pi's art; ports use the
+// files in public/covers/, so every card has something even when Steam has no entry for the game.
+export function coverOf(g) {
+  return g.cover ? asset(g.cover) : art(g.appid, 'library_600x900_2x.jpg');
+}
+export function heroOf(g) {
+  return g.hero ? asset(g.hero) : art(g.appid, 'library_hero.jpg');
+}
+export function logoOf(g) {
+  if (g.logo) return asset(g.logo);
+  return g.appid ? art(g.appid, 'logo.png') : null;
+}
+
 export function playUrl(g) {
   const u = new URL('play/', BASE);
-  const p = { game: g.id, name: g.title, art: artBase(g.appid) };
+  const p = { game: g.id, name: g.title };
+  if (g.web) {
+    // A self-hosted web port: public/play/ frames it same-origin. No proxy, so its own WebSockets,
+    // WebAssembly and workers behave exactly as they do when the game is opened directly.
+    p.frame = new URL(g.web, BASE).href;
+    p.banner = new URL(g.hero || g.cover, BASE).href;
+    if (g.logo) p.logo = new URL(g.logo, BASE).href;
+    u.search = new URLSearchParams(p).toString();
+    return u.href;
+  }
   if (g.gweb) {
     // Garry's Web plays under the player's Veil name, and as their Steam account when one is linked and verified.
     const me = account.user;
@@ -42,7 +97,10 @@ export function playUrl(g) {
     Object.assign(p, { relay: wispUrl(''), wst: asset(ASSETS.httpTransport) });
     const steam = me?.links?.find((l) => l.kind === 'steam' && l.verified);
     if (steam && /^\d{17}$/.test(steam.id)) p.steam = String(BigInt(steam.id) - 76561197960265728n);
-  } else Object.assign(p, { repo: GAMEBOX.repo, ref: GAMEBOX.ref });
+  } else {
+    p.art = artBase(g.appid);
+    Object.assign(p, { repo: GAMEBOX.repo, ref: GAMEBOX.ref });
+  }
   u.search = new URLSearchParams(p).toString();
   return u.href;
 }

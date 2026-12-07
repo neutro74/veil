@@ -4,11 +4,13 @@
   "description": "Veil: a private browser and desktop that lives in a tab",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
-    "build": "node scripts/vendor.mjs && vite build",
-    "watch": "node scripts/vendor.mjs && vite build --watch",
+    "build": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && vite build",
+    "watch": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && vite build --watch",
     "start": "node --max-http-header-size=81920 server/index.mjs",
     "check:engines": "node tools/browse.mjs tests/engines.mjs",
-    "cloak-assets": "node tools/cloak-assets.mjs"
+    "cloak-assets": "node tools/cloak-assets.mjs",
+    "vendor:games": "node scripts/vendor-games.mjs",
+    "check:headers": "node tests/headers.mjs"
   },
   "license": "AGPL-3.0-only",
   "devDependencies": {

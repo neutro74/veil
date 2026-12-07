@@ -1,9 +1,13 @@
 <script>
-  import { settings } from '../../lib/state.svelte.js';
+  import { settings, session, live } from '../../lib/state.svelte.js';
   import Group from '../ui/Group.svelte';
   import Row from '../ui/Row.svelte';
   import Switch from '../ui/Switch.svelte';
   import Segmented from '../ui/Segmented.svelte';
+
+  function sleepNow() {
+    for (const t of session.tabs) if (t.id !== session.activeId && live[t.id]) live[t.id].awake = false;
+  }
 </script>
 
 <Group>
@@ -18,6 +22,9 @@
       bind:value={settings.tabs.sleepMinutes}
       options={[{ value: 0, label: 'Never' }, { value: 10, label: '10 min' }, { value: 30, label: '30 min' }, { value: 60, label: '1 hour' }]}
     />
+  </Row>
+  <Row label="Free memory now" desc="Unloads every background tab immediately. The active tab stays.">
+    <button class="btn" onclick={sleepNow}>Sleep background tabs</button>
   </Row>
   <Row label="Bookmarks bar" desc="Under the toolbar in the top bar layout.">
     <Switch bind:checked={settings.bookmarksBar} />

@@ -7,7 +7,7 @@
   import { cubicOut } from 'svelte/easing';
   import { api, isAdmin, syncedDoc, mediaUrl, uploadImage } from '../../lib/account.svelte.js';
   import { toast } from '../../lib/state.svelte.js';
-  import { GAMES, GARRYS_WEB, art, playUrl, packSizes, formatBytes } from '../../lib/gamebox.js';
+  import { GAMES, GARRYS_WEB, coverOf, heroOf, logoOf, playUrl, packSizes, formatBytes } from '../../lib/gamebox.js';
   import ProxyFrame from '../ui/ProxyFrame.svelte';
   import Modal from '../ui/Modal.svelte';
   import { Play, Heart, Plus, ChevronLeft, Maximize, RotateCw, ArrowUpRight, Pencil, Trash2, Upload } from '@lucide/svelte';
@@ -16,8 +16,9 @@
   let sizes = $state({});
   packSizes().then((s) => (sizes = s));
 
-  const FEATURED = ['hl2', 'gmod', 'portal', 'terraria', 'deltarune'].map((id) => GAMES.find((g) => g.id === id));
+  const FEATURED = ['mc-263', 'skate3', 'hl2', 'gmod', 'portal', 'terraria', 'deltarune'].map((id) => GAMES.find((g) => g.id === id));
   let hero = $state(0);
+  let logoBroken = $state('');
   let paused = false;
   $effect(() => {
     const t = setInterval(() => !paused && (hero = (hero + 1) % FEATURED.length), 8000);
@@ -27,6 +28,9 @@
 
   const recent = $derived(mine.data.recent.map((id) => GAMES.find((g) => g.id === id)).filter(Boolean).slice(0, 5));
   const favs = $derived(GAMES.filter((g) => mine.data.fav.includes(g.id)));
+  const NEW = ['mc-263', 'mc-188', 'mc-1122', 'mc-152', 'skate3', 'mc-mod-ultimate', 'emu-n64-sm64', 'emu-snes-smw']
+    .map((id) => GAMES.find((g) => g.id === id))
+    .filter(Boolean);
 
   function play(g) {
     mine.data.recent = [g.id, ...mine.data.recent.filter((x) => x !== g.id)].slice(0, 20);
@@ -36,7 +40,7 @@
     e?.stopPropagation();
     mine.data.fav = mine.data.fav.includes(g.id) ? mine.data.fav.filter((x) => x !== g.id) : [...mine.data.fav, g.id];
   }
-  const meta = (g) => [g.year, g.kind, g.gweb ? 'Garry’s Web' : sizes[g.id] ? formatBytes(sizes[g.id]) : null].filter(Boolean).join(' · ');
+  const meta = (g) => [g.year, g.kind, g.port, g.gweb ? 'Garry’s Web' : sizes[g.id] ? formatBytes(sizes[g.id]) : null].filter(Boolean).join(' · ');
 
   /* ----- games admins added by address ----- */
   let extra = $state([]);
@@ -90,7 +94,8 @@
 {#snippet card(g, i)}
   <div class="card" style:--i={i}>
     <button class="cv" onclick={() => play(g)} aria-label="Play {g.title}">
-      <img src={art(g.appid, 'library_600x900_2x.jpg')} alt="" loading="lazy" />
+      <span class="blank">{g.title}</span>
+      <img src={coverOf(g)} alt="" loading="lazy" onerror={(e) => e.currentTarget.remove()} />
       <span class="shade"></span>
       <span class="pl"><Play size={18} fill="currentColor" /></span>
     </button>
@@ -118,12 +123,16 @@
   <div class="lib">
     <section class="hero" onpointerenter={() => (paused = true)} onpointerleave={() => (paused = false)} role="region" aria-label="Featured">
       {#key f.id}
-        <img class="hbg" src={art(f.appid, 'library_hero.jpg')} alt="" in:fade={{ duration: 900 }} out:fade={{ duration: 600 }} />
+        <img class="hbg" src={heroOf(f)} alt="" in:fade={{ duration: 900 }} out:fade={{ duration: 600 }} onerror={(e) => e.currentTarget.remove()} />
       {/key}
       <div class="hshade"></div>
       {#key f.id}
         <div class="hc" in:fly={{ y: 14, duration: 520, delay: 120, easing: cubicOut }}>
-          <img class="logo" src={art(f.appid, 'logo.png')} alt={f.title} />
+          {#if logoOf(f) && logoBroken !== f.id}
+            <img class="logo" src={logoOf(f)} alt={f.title} onerror={() => (logoBroken = f.id)} />
+          {:else}
+            <h1 class="htitle">{f.title}</h1>
+          {/if}
           <p>{f.about}</p>
           <div class="ha">
             <button class="playb" onclick={() => play(f)}><Play size={16} fill="currentColor" /> Play</button>
@@ -144,6 +153,8 @@
         <h3>Jump back in</h3>
         <div class="row">{#each recent as g, i (g.id)}{@render card(g, i)}{/each}</div>
       {/if}
+      <h3>New</h3>
+      <div class="row">{#each NEW as g, i (g.id)}{@render card(g, i)}{/each}</div>
       <h3>Library</h3>
       <div class="grid">{#each GAMES as g, i (g.id)}{@render card(g, i)}{/each}</div>
 
@@ -245,6 +256,16 @@
     object-position: left bottom;
     /* Every logo in white, so dark ones show on the banner and they all match. */
     filter: brightness(0) invert(1) drop-shadow(0 6px 24px rgba(0, 0, 0, 0.5));
+  }
+  .htitle {
+    margin: 0 0 4px;
+    max-width: 520px;
+    font-size: clamp(36px, 5.4vw, 66px);
+    font-weight: 800;
+    line-height: 0.94;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
   }
   .hc p {
     margin: 16px 0 20px;
@@ -378,10 +399,15 @@
       box-shadow 420ms var(--ease);
   }
   .cv img {
+    position: relative;
+    z-index: 1;
     width: 100%;
     height: 100%;
     object-fit: cover;
     transition: transform 600ms var(--ease);
+  }
+  .blank {
+    z-index: 0;
   }
   .cv:hover {
     transform: translateY(-6px);

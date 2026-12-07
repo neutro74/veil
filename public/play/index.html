@@ -10,6 +10,7 @@
   html, body { margin: 0; height: 100%; background: #000; color: var(--text); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
   canvas { display: block; width: 100vw; height: 100vh; outline: none; }
   #gw { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
   #alt { display: none; margin: 16px 0 0 8px; background: rgba(255, 255, 255, 0.12); color: var(--text); }
   .failed #alt.can { display: inline-flex; }
   #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); transition: opacity 0.7s var(--ease); z-index: 10; }
@@ -75,21 +76,26 @@ const PACKS = `https://raw.githubusercontent.com/${repo}/${ref}/packs/`;
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
 
-// Art and name from the Games Shard.
+// Art and name from the Games Shard. Steam games pass the Pi's art folder; ports pass their own banner and
+// wordmark in public/covers/.
 const name = q.get('name') || game;
 document.title = `${name} · Veil`;
 const art = q.get('art');
-if (art) {
+const heroSrc = q.get('banner') || (art ? art + '/library_hero.jpg' : null);
+const logoSrc = q.get('logo') || (art ? art + '/logo.png' : null);
+if (heroSrc) {
   // Requested with CORS, which the isolated page always accepts (the Pi sends Access-Control-Allow-Origin).
   const hero = new Image();
   hero.crossOrigin = 'anonymous';
   hero.onload = () => { $('art').style.backgroundImage = `url("${hero.src}")`; $('art').classList.add('shown'); };
-  hero.src = art + '/library_hero.jpg';
+  hero.src = heroSrc;
+}
+if (logoSrc) {
   const logo = $('logo');
   logo.crossOrigin = 'anonymous';
   logo.onload = () => (logo.hidden = false);
   logo.onerror = () => { $('name').textContent = name; $('name').hidden = false; };
-  logo.src = art + '/logo.png';
+  logo.src = logoSrc;
 } else {
   $('name').textContent = name;
   $('name').hidden = false;
@@ -253,6 +259,55 @@ function carrySockets(frame) {
 }
 const GW_ORIGIN_OF = (frame) => frame.src;
 
+// A self-hosted web port: Eaglercraft, Skate 3, an emulated classic. It runs in a same-origin frame so its own
+// WebSocket multiplayer, WebAssembly and workers are untouched. No proxy and no cross-origin isolation: the
+// games that need those run their own way, and the ones that don't would only be slowed down.
+async function frameGame(src) {
+  status('Starting ' + name);
+  const frame = document.createElement('iframe');
+  frame.id = 'game';
+  frame.allow = 'fullscreen; gamepad; autoplay; clipboard-read; clipboard-write; screen-wake-lock';
+  frame.setAttribute('allowfullscreen', '');
+  frame.src = new URL(src, document.baseURI).href;
+  canvas.replaceWith(frame);
+
+  // A chunked game reports its download as it goes; the frame's own splash covers the rest.
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const d = e.data;
+    if (d?.veil === 'game-progress' && d.total) {
+      $('track').classList.remove('waiting');
+      const pct = Math.max(1, Math.min(99, (d.done / d.total) * 100));
+      $('fill').style.width = pct + '%';
+      $('percent').textContent = Math.round(pct) + '%';
+      $('step').textContent = `Downloading ${name}`;
+    } else if (d?.veil === 'game-ready') {
+      $('step').textContent = `Starting ${name}`;
+    }
+  });
+
+  const unlockBar = () => {
+    try {
+      const d = frame.contentDocument;
+      if (!d || d.__veilLock) return;
+      d.__veilLock = true;
+      d.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!d.pointerLockElement));
+    } catch {}
+  };
+
+  frame.addEventListener('load', () => {
+    unlockBar();
+    setTimeout(() => { finish(); frame.focus(); }, 500);
+  });
+  // Same-origin, so the parent can keep watching for the frame's own navigation.
+  setInterval(unlockBar, 1000);
+
+  $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : frame.requestFullscreen().catch(() => {}));
+  $('sound').classList.remove('shown');
+  // A frame that never loads should not leave the loader spinning forever.
+  setTimeout(() => { if (!finished && !stopped) finish(); }, 20000);
+}
+
 async function garrysWeb(root) {
   const page = root + 'web/index.html';
   $('alt').classList.add('can');
@@ -344,6 +399,9 @@ async function garrysWeb(root) {
 }
 
 (async () => {
+  // Web ports are plain frames; they don't need the engines' cross-origin isolation.
+  const frameSrc = q.get('frame');
+  if (frameSrc) return frameGame(frameSrc);
   if (!(await isolate())) return fail('This browser would not let the game use threads here.');
   if (q.get('gweb')) {
     sessionStorage.removeItem('veil.play.isolation');

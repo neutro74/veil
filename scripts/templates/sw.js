@@ -77,14 +77,24 @@ self.addEventListener('message', (event) => {
   if (event.data === 'shroud:sw-status') event.source?.postMessage({ shroudSw: { failures, hasUV, hasScramjet } });
 });
 
+// The engines drop a site's COOP and COEP but not the newer Document-Isolation-Policy. Left in, it puts a
+// proxied frame in an agent cluster of its own, cut off from Veil's page and the site's other frames, so the
+// engine's client cannot start there (spawn.co's game frame sends it). The site goes without isolation.
+function unisolate(r) {
+  if (!r || !r.headers.has('document-isolation-policy')) return r;
+  const headers = new Headers(r.headers);
+  headers.delete('document-isolation-policy');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers });
+}
+
 self.addEventListener('fetch', (event) => {
   if (hasScramjet && $scramjetController.shouldRoute(event)) {
-    event.respondWith($scramjetController.route(event));
+    event.respondWith($scramjetController.route(event).then(unisolate));
     return;
   }
   if (uvPrefix && event.request.url.startsWith(uvPrefix)) {
     uv ??= new UVServiceWorker();
-    event.respondWith(uv.fetch(event));
+    event.respondWith(uv.fetch(event).then(unisolate));
     return;
   }
   if (event.request.method !== 'GET') return;

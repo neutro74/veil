@@ -9,7 +9,7 @@
   import { VIEWS } from '../../lib/apps.js';
   import { tip } from '../../lib/tooltip.js';
   import { ChevronLeft, Search, X } from '@lucide/svelte';
-  import { discord } from '../../lib/discord.svelte.js';
+  import { discord, closeDiscord } from '../../lib/discord.svelte.js';
   import DiscordFrame from '../DiscordFrame.svelte';
 
   const list = $derived(Object.entries(APPS).filter(([id, a]) => VIEWS[id] && (!a.feature || account.features?.[a.feature] !== false)));
@@ -68,6 +68,13 @@
 {:else}
   <div class="launcher" in:fade={{ duration: 300, delay: 120 }} out:fade={{ duration: 180 }}>
     <div class="inner">
+      {#if discord.opened && current !== 'discord'}
+        <div class="running">
+          <span>Discord is still running for notifications.</span>
+          <button onclick={closeDiscord}>Close and free memory</button>
+        </div>
+      {/if}
+
       <label class="srch">
         <Search size={16} strokeWidth={1.8} />
         <input bind:value={q} placeholder="Search apps" spellcheck="false" />
@@ -116,6 +123,27 @@
     max-width: 860px;
     margin: 0 auto;
     padding: 9vh 32px 80px;
+  }
+  .running {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 14px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .running button {
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .srch {
     display: flex;

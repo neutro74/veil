@@ -12,6 +12,7 @@
 
   let iframe = $state();
   let handle = null;
+  let dead = false;
   const l = liveOf(tab.id);
   // The frame stays hidden until the page has drawn something, so a load never flashes a blank white frame.
   let goneAt = 0;
@@ -170,7 +171,14 @@
     goneAt = performance.now();
     l.error = null;
     try {
-      attaching ??= attach(iframe, engine).then((h) => (handle = h));
+      attaching ??= attach(iframe, engine).then((h) => {
+        if (dead) {
+          h.dispose?.();
+          return h;
+        }
+        handle = h;
+        return h;
+      });
       await attaching;
       if (mine !== goSeq) return;
       handle.go(url);
@@ -210,7 +218,10 @@
     };
     tick();
     return () => {
+      dead = true;
       clearTimeout(timer);
+      handle?.dispose?.();
+      handle = null;
       if (frames.get(tab.id)?.iframe === iframe) frames.delete(tab.id);
     };
   });

@@ -287,6 +287,13 @@ export async function attach(iframe, engine) {
   return {
     engine,
     go: (url) => frame.go(url),
+    // The controller keeps every frame it creates in a permanent array, and its only lookup is that array.
+    // Drop the frame when the tab/app is destroyed, or each closed tab leaves a fetch handler and its
+    // context behind for the life of the page.
+    dispose() {
+      const i = controller.frames?.indexOf(frame) ?? -1;
+      if (i >= 0) controller.frames.splice(i, 1);
+    },
     decode(href) {
       const u = new URL(href);
       if (!u.pathname.startsWith(frame.prefix)) return null;
