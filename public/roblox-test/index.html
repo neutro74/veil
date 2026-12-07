@@ -102,13 +102,15 @@
     if (w) s.wispUrl = w;
     localStorage.setItem('webblox:settings', JSON.stringify(s));
   }
-  $('signin').onclick = () => window.open('/games/roblox/', '_blank', 'noopener');
+  $('signin').onclick = () => { save(); window.open('/games/roblox/', '_blank', 'noopener'); };
   $('start').onclick = () => {
     save();
     const place = ($('place').value || '').trim();
     if (!/^[0-9]{3,20}$/.test(place)) { $('place').focus(); return; }
     window.open(`/games/roblox/player/?placeId=${encodeURIComponent(place)}&perf=1`, '_blank', 'noopener');
   };
+  // Make the Roblox home use the same relay before either button opens it.
+  save();
 </script>
 </body>
 </html>
