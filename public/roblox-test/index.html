@@ -82,7 +82,7 @@
     if ((navigator.deviceMemory && navigator.deviceMemory < 6) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency < 4)) {
       warnings.push('Roblox lists 6 GB RAM and a 4-core CPU as the Web Play floor. This device reports ' + (navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'unknown RAM') + ' and ' + (navigator.hardwareConcurrency || '?') + ' threads; expect low FPS or memory pressure.');
     }
-    if (!info.veilSession) warnings.push('No Veil session in this browser. Roblox sign-in and joining through Veil\'s Wisp will fail here; open this page in Veil where you are signed in.');
+    if (!info.veilSession) warnings.push('No Veil session in this browser. This page is using the origin's /wisp/ relay without a key; if this server requires one, open the page in Veil where you are signed in.');
     if (info.webgpu === 'no adapter' || info.webgpu === 'navigator.gpu unavailable' || (typeof info.webgpu === 'string' && info.webgpu.startsWith('error:'))) warnings.push('This browser has no usable WebGPU adapter; Roblox will use WebGL 2.');
     $('warn').hidden = !warnings.length;
     $('warn').textContent = warnings.join(' ');
