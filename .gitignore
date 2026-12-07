@@ -11,3 +11,4 @@ public/games/
 public/emulatorjs/
 .cache/
 data/
+.cache/webports/

@@ -56,6 +56,18 @@ export const GAMES = [
   { id: 'emu-gba-emerald', title: 'Pokémon Emerald', year: 2004, kind: 'RPG', port: 'GBA', web: 'games/emu-gba-emerald/', cover: 'covers/emu-gba-emerald.jpg', hero: 'covers/emu-gba-emerald-hero.jpg', about: 'Hoenn, Team Aqua and Magma, and the Battle Frontier: the definitive third version of Gen III.' },
 ];
 
+// Modern WASM/JS ports mirrored under public/play/g/. The play service worker gives these the
+// cross-origin isolation some engines need; their files are served from Veil, not from a third party.
+const WEB_PORTS = [
+  { id: 'superflight', title: 'Superflight', appid: 508350, cover: 'covers/superflight.jpg', hero: 'covers/superflight-hero.jpg', year: 2017, kind: 'Arcade', port: 'WASM port', web: 'play/g/superflight/', coi: false, about: 'Wingsuit flying through procedural canyons: one life, one score, and a lot of near misses.' },
+  { id: 'baldi-birthday', title: "Baldi's Basics: Birthday Bash", appid: 1717520, cover: 'covers/baldi-birthday.jpg', hero: 'covers/baldi-birthday-hero.jpg', year: 2018, kind: 'Horror', port: 'Unity WebGL', web: 'play/g/baldi-birthday/', coi: false, about: 'Collect the notebooks and survive Baldi’s school in the Birthday Bash fan game.' },
+  { id: 'papersplease', title: 'Papers, Please', appid: 233980, year: 2013, kind: 'Puzzle', port: 'WASM port', web: 'play/g/papersplease/', coi: false, about: 'Inspect passports at the Grestin border. The rules keep changing, and the queue never ends.' },
+  { id: 'toasterball', title: 'Toasterball', appid: 1142810, year: 2021, kind: 'Sports', port: 'Unity WebGL', web: 'play/g/toasterball/play.html', coi: true, about: 'Toasters playing football: bounce, bump and score in local or online matches.' },
+  { id: 'mindustry', title: 'Mindustry', appid: 1127400, year: 2019, kind: 'Strategy', port: 'TeaVM port', web: 'play/g/mindustry/', coi: false, about: 'Mine, conveyor and turret your way across Serpulo in the factory-building tower defense.' },
+  { id: 'gstrike', title: 'CS 1.6: Global Strike', appid: 10, year: 2003, kind: 'Shooter', port: 'WebXash', web: 'play/g/gstrike/', coi: true, about: 'Counter-Strike 1.6 through the WebXash client. Add a WebXash server address to play; the client loads the game files from it.' },
+];
+GAMES.push(...WEB_PORTS);
+
 // Garry's Mod Extended: the same game with the other Source content mounted (HL2, HL2: Deathmatch,
 // CS:S, DoD:S). It is a second Garry's Web build with its own CDN root, so the card only appears when the
 // build is actually published. Set VITE_GARRYS_WEB_EXT to that root (for example
@@ -106,6 +118,7 @@ export function playUrl(g) {
     p.frame = new URL(g.web, BASE).href;
     p.banner = new URL(g.hero || g.cover, BASE).href;
     if (g.logo) p.logo = new URL(g.logo, BASE).href;
+    if (g.coi) p.coi = '1';
     u.search = new URLSearchParams(p).toString();
     return u.href;
   }

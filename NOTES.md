@@ -164,3 +164,23 @@ SwiftShader), so absolute totals are inflated. Use deltas, not the total.
 `emu-n64-oot.n64` is 32 MiB, above a typical CDN per-file cap. The vendor splits it into four 8 MiB
 parts; the wrapper fetches them, makes a Blob URL and gives that to EmulatorJS. The other ROMs are
 under 20 MiB and stay direct.
+
+## Modern web ports (2026-12-07)
+
+These are static builds mirrored into `public/play/g/` and committed, so they run from Veil with no
+third-party runtime. The play service worker provides COOP/COEP for the ones that ask for `coi=1`.
+
+| Game | Source | Notes |
+| --- | --- | --- |
+| Superflight | `squidward5/superflight-webport` | Unity WebGL, runs from `/play/g/superflight/`. |
+| Baldi's Basics: Birthday Bash | `woahhcrackers/BirthdayBashWeb` | Unity WebGL; its in-game GitHub button is part of the fan build. |
+| Papers, Please | `dashiellbenton/ports` + `ports-data` | Removed the jsDelivr `<base>`; game.js/data load locally. |
+| Toasterball | `dashiellbenton/ports/toasterball` | Removed the jsDelivr `<base>` and set `CDN_BASE=""`; uses `play.html`. |
+| Mindustry | `khoichon.dev/mindustry-web/offlinemode/build` | Offline TeaVM build mirrored (HTML, mindustry.js, 700 assets). |
+| CS 1.6: Global Strike | `wasm.rip/files/gstrike` | WebXash client; the shard's default servers are dead, so use **Add custom server** with a WebXash server. |
+
+Not added: Cuphead (3.5 GB, current disk 7.8 GB free), Inscryption (1.4 GB; the filtered clone failed),
+Celeste (source-only, needs an emsdk build), Stardew Valley (build repo gone). No HL2DM/CS:S/TF2 lifts.
+
+The six extra retro emulated titles from the earlier batch were reverted; the nine curated emulated
+classics remain.

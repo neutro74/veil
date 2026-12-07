@@ -401,7 +401,11 @@ async function garrysWeb(root) {
 (async () => {
   // Web ports are plain frames; they don't need the engines' cross-origin isolation.
   const frameSrc = q.get('frame');
-  if (frameSrc) return frameGame(frameSrc);
+  if (frameSrc) {
+    // Some WASM/Unity ports use threads; the play service worker is the isolation boundary they need.
+    if (q.get('coi') === '1' && !(await isolate())) return fail('This browser would not let the game use threads here.');
+    return frameGame(frameSrc);
+  }
   if (!(await isolate())) return fail('This browser would not let the game use threads here.');
   if (q.get('gweb')) {
     sessionStorage.removeItem('veil.play.isolation');
