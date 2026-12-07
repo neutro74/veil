@@ -43,7 +43,7 @@
       <label>Experience (place ID)<input id="place" value="189707" inputmode="numeric"></label>
       <label>Renderer<select id="renderer"><option value="webgl" selected>WebGL 2 (recommended on a 2 GB iGPU)</option><option value="auto">Auto (WebGPU, then WebGL 2)</option><option value="webgpu">WebGPU</option></select></label>
       <p class="note">WebGPU asks the engine for ~2 GB of WebAssembly memory. On a 2 GB iGPU it can lose the device with <code>VK_ERROR_OUT_OF_DEVICE_MEMORY</code>; switch to WebGL 2. The two <code>.wasm.br</code>/<code>.wasm.gz</code> 404s before the plain <code>.wasm</code> are normal fallbacks.</p>
-      <p class="note">The page uses the GPU the browser chose. To force the RTX 3050 on this machine, use XWayland: Chromium rejects <code>--ozone-platform=wayland</code> together with Vulkan.<br><code>chromium-browser --user-data-dir=/tmp/roblox-nvidia --ozone-platform=x11 --render-node-override=/dev/dri/renderD129 --use-angle=vulkan --enable-features=Vulkan,WebGPU --enable-unsafe-webgpu http://localhost:8790/roblox-test/</code><br>With this launch WebGL is unavailable because ANGLE is on Vulkan; the page selects WebGPU automatically. If WebGPU still loses the device on the 4 GB RTX 3050, use a WebGL 2 launch without <code>--use-angle=vulkan</code>.</p>
+      <p class="note">The page uses the GPU the browser chose. To force the RTX 3050 on this machine, use XWayland: Chromium rejects <code>--ozone-platform=wayland</code> together with Vulkan.<br><code>chromium-browser --user-data-dir=/tmp/roblox-nvidia --ozone-platform=x11 --render-node-override=/dev/dri/renderD129 --use-angle=vulkan --enable-features=Vulkan,WebGPU --enable-unsafe-webgpu http://localhost:8790/roblox-test/</code><br>With this launch WebGL is unavailable because ANGLE is on Vulkan; the page selects WebGPU automatically. If WebGPU still loses the device on the 4 GB RTX 3050, use the WebGL 2 path, which skips the WebGPU probe:<br><code>DRI_PRIME=1 chromium-browser --user-data-dir=/tmp/roblox-nvidia-gl --ozone-platform=x11 --render-node-override=/dev/dri/renderD129 --ignore-gpu-blocklist 'http://localhost:8790/roblox-test/?nowebgpu=1'</code></p>
       <label>Game connection<select id="conn"><option value="auto">Auto (direct, then Wisp)</option><option value="direct">Direct to Roblox</option><option value="wisp">Always through Wisp</option></select></label>
       <div class="row">
         <button class="quiet" id="signin">Open Roblox sign-in</button>
@@ -73,6 +73,7 @@
   function chooseRenderer() {
     const sel = $('renderer');
     if (sel.dataset.user) return; // keep an explicit choice
+    if (info.webgpu === 'probe skipped (WebGL 2 mode)') { sel.value = 'webgl'; return; }
     if (info.webgl === 'unavailable') sel.value = 'webgpu';
     else if (/nvidia|ampere/i.test(String(info.webgpu))) sel.value = 'webgpu';
     else if (/amd|radeon/i.test(String(info.webgpu))) sel.value = 'webgl';
@@ -80,7 +81,11 @@
   function finishGpu() { chooseRenderer(); draw(); save(); }
   fetch('/health').then((r) => r.json()).then((h) => { info.relayKey = !!h.key; draw(); }).catch(() => { info.relayKey = null; draw(); });
   draw();
-  (async () => {
+  const noWebgpu = new URLSearchParams(location.search).has('nowebgpu');
+  if (noWebgpu) {
+    info.webgpu = 'probe skipped (WebGL 2 mode)';
+    finishGpu();
+  } else (async () => {
     try {
       if (!navigator.gpu) { info.webgpu = 'navigator.gpu unavailable'; finishGpu(); return; }
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
