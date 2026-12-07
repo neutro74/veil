@@ -56,6 +56,26 @@ export const GAMES = [
   { id: 'emu-gba-emerald', title: 'Pokémon Emerald', year: 2004, kind: 'RPG', port: 'GBA', web: 'games/emu-gba-emerald/', cover: 'covers/emu-gba-emerald.jpg', hero: 'covers/emu-gba-emerald-hero.jpg', about: 'Hoenn, Team Aqua and Magma, and the Battle Frontier: the definitive third version of Gen III.' },
 ];
 
+// Garry's Mod Extended: the same game with the other Source content mounted (HL2, HL2: Deathmatch,
+// CS:S, DoD:S). It is a second Garry's Web build with its own CDN root, so the card only appears when the
+// build is actually published. Set VITE_GARRYS_WEB_EXT to that root (for example
+// https://cdn.staticdelivr.com/gh/neutro74/garrys-web/v60/) at build time.
+const EXTENDED_ROOT = import.meta.env.VITE_GARRYS_WEB_EXT || '';
+if (EXTENDED_ROOT) {
+  GAMES.push({
+    id: 'gmod-ext',
+    title: "Garry's Mod: Extended",
+    appid: 4000,
+    year: 2006,
+    kind: 'Sandbox',
+    port: "Garry's Web Extended",
+    gweb: true,
+    edition: 'extended',
+    gwebRoot: EXTENDED_ROOT,
+    about: 'Garry’s Mod with Half-Life 2, HL2: Deathmatch, Counter-Strike: Source and Day of Defeat: Source content mounted. The host’s tab is the server; peers join over WebRTC.',
+  });
+}
+
 // Steam art, fetched and kept by the Pi.
 export function artBase(appid) {
   const u = new URL(wispUrl(''));
@@ -92,7 +112,7 @@ export function playUrl(g) {
   if (g.gweb) {
     // Garry's Web plays under the player's Veil name, and as their Steam account when one is linked and verified.
     const me = account.user;
-    Object.assign(p, { gweb: GARRYS_WEB_ROOT, player: me?.display || me?.username || '' });
+    Object.assign(p, { gweb: g.gwebRoot || GARRYS_WEB_ROOT, edition: g.edition || 'base', player: me?.display || me?.username || '' });
     // Its hub's WebSocket goes over the relay's HTTPS when the network stalls WebSockets (play/index.html).
     Object.assign(p, { relay: wispUrl(''), wst: asset(ASSETS.httpTransport) });
     const steam = me?.links?.find((l) => l.kind === 'steam' && l.verified);

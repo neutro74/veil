@@ -327,7 +327,7 @@ async function garrysWeb(root) {
   const dpr = Math.max(1, devicePixelRatio || 1);
   const k = Math.min(1, 1920 / (innerWidth * dpr), 1080 / (innerHeight * dpr));
   const res = `${Math.max(640, Math.round(innerWidth * dpr * k)) & ~1}x${Math.max(480, Math.round(innerHeight * dpr * k)) & ~1}`;
-  const p = new URLSearchParams({ edition: 'base', res });
+  const p = new URLSearchParams({ edition: q.get('edition') === 'extended' ? 'extended' : 'base', res });
   if (q.get('player')) p.set('name', q.get('player'));
   if (q.get('steam')) p.set('steamid', q.get('steam'));
   const frame = document.createElement('iframe');
