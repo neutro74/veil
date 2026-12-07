@@ -8,7 +8,7 @@ import { ASSETS } from './assets.gen.js';
 import { account } from './account.svelte.js';
 
 export const GAMEBOX = { repo: 'neutro74/gb-build', ref: 'main' };
-export const GARRYS_WEB_ROOT = 'https://cdn.staticdelivr.com/gh/neutro74/garrys-web/v59/';
+export const GARRYS_WEB_ROOT = new URL('play/g/gweb/', BASE).href;
 export const GARRYS_WEB = GARRYS_WEB_ROOT + 'web/index.html';
 
 export const GAMES = [

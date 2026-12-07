@@ -360,7 +360,7 @@ async function garrysWeb(root) {
     if (!d?.head || tamed === d) return;
     tamed = d;
     const st = d.createElement('style');
-    st.textContent = '.gw-overlay,.gw-toasts,.gw-overlay-badge,.gw-voicehud{display:none!important}';
+    st.textContent = '.gw-overlay,.gw-toasts,.gw-toast,.gw-picker,.gw-overlay-badge,.gw-voicehud,[data-tab="chat"],[data-tab="friends"],.dk-badge[data-badge="chat"],.dk-badge[data-badge="friends"]{display:none!important}';
     d.head.append(st);
     try { w.localStorage.setItem('garrys-wasm.overlay-hint', '1'); } catch {}
     w.addEventListener('keydown', (e) => {
@@ -401,8 +401,8 @@ async function garrysWeb(root) {
     } else {
       const t = d.getElementById('status')?.textContent?.trim();
       if (t) $('step').textContent = t.replace(/\.\.\.$/, '');
-      // Back from a reload with the game resuming, its launcher never shows: the game is up once it is gone.
-      if (d.body.classList.contains('launcher-ready') && !d.getElementById('launcher') && Date.now() - started > 3000) {
+      // The launcher is up as soon as it marks itself ready; showing it is better than holding this overlay over it.
+      if (d.body.classList.contains('launcher-ready') && Date.now() - started > 3000) {
         clearInterval(watch);
         finish();
       }
@@ -418,9 +418,13 @@ async function garrysWeb(root) {
     if (q.get('coi') === '1' && !(await isolate())) return fail('This browser would not let the game use threads here.');
     return frameGame(frameSrc);
   }
-  // Garry's Web isolates itself inside its iframe. Keeping the outer player out of COI lets the cross-origin
-  // CDN document load at all; a COEP page would block its first response before its service worker exists.
-  if (q.get('gweb')) return garrysWeb(q.get('gweb'));
+  // Garry's Web's local launcher is same-origin and shares COI with this page, so isolate the outer player
+  // first. A cross-origin launcher still has to be the top-level page (its first response has no CORP).
+  if (q.get('gweb')) {
+    const rootUrl = new URL(q.get('gweb'), location.href);
+    if (rootUrl.origin === location.origin && !(await isolate())) return fail('This browser would not let the game use threads here.');
+    return garrysWeb(q.get('gweb'));
+  }
   if (!(await isolate())) return fail('This browser would not let the game use threads here.');
   sessionStorage.removeItem('veil.play.isolation');
   canvas.width = innerWidth * devicePixelRatio;

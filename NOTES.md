@@ -210,20 +210,28 @@ client home in a top-level tab, which is required: the player needs cross-origin
   `navigator.hardwareConcurrency`; emulating 4 GB/2 cores did not block the engine, but performance
   there is not verified. Settings can force WebGL 2 instead of WebGPU.
 
-## GMod: cross-origin iframe fix (2026-12-07)
+## GMod: local launcher, no Garry's Web chat (2026-12-07)
 
-Garry's Web's service worker gives it COOP/COEP, but a cross-origin frame cannot become
-cross-origin isolated inside Veil's player: with COEP the first CDN response is blocked before its
-worker exists, and without COEP the frame stays non-isolated. The player now navigates the new game
-tab to Garry's Web as the top-level document. Verified on v59:
+A cross-origin Garry's Web frame cannot become cross-origin isolated inside Veil's player: with COEP
+the first CDN response is blocked before its service worker exists, and without COEP the frame stays
+non-isolated. The v59 CDN also served a launcher whose `launcher.css` 404'd, so the old top-level route
+ran the engine but showed no menu.
 
-- base: final URL `…/v59/web/index.html?edition=base…`, `crossOriginIsolated: true`.
-- extended: `edition=extended`, `crossOriginIsolated: true`, and `../game-ext-index.json` is 200
-  with `cstrike`, `dod`, `hl2`, `hl2mp`, `portal`, `ep2`, `episodic`, `lostcoast`, `garrysmod`,
-  `wasm-addons`, `wasm-addons.json`. v59 does publish Extended through the CDN service worker;
-  direct HTTP requests to the index 404 by design.
-- A same-origin reverse proxy of the 40+ GB CDN root would be needed to keep GWeb inside the shard
-  iframe. Not done; top-level is the working route.
+Fix: the launcher's `web/` assets are now hosted in `public/play/g/gweb/` (v59 web files extracted from
+the manifest, `launcher.css` included), under a package-root service worker. The pinned v59 manifest
+keeps `binaryBase` at the public `cdn` commit on raw.githubusercontent.com so the 40+ GB game payload
+still streams on demand; `web/` entries were removed from the local manifest so the launcher is served
+locally. The player now isolates the outer page and frames the same-origin launcher.
+
+Verified:
+- base: Garry's Mod main menu (`Start New Game`, `Find Multiplayer Game`, `Addons`, `Options`),
+  `crossOriginIsolated: true`.
+- extended: different menu background, `crossOriginIsolated: true`, `game-ext-index.json` 200 with
+  `cstrike`, `dod`, `hl2`, `hl2mp`, `portal`, `ep2`, `episodic`, `lostcoast`, `garrysmod`,
+  `wasm-addons`, `wasm-addons.json`.
+- Garry's Web's social layer is gone from GMod: the `Shift+Tab` overlay, “Chat is in game too” toast,
+  voice HUD, and Chat/Friends tabs are hidden, the shortcut is captured and blocked, and the chat tips
+  are replaced. GMod's own in-game chat is untouched.
 
 ## More multiplayer (2026-12-07)
 
