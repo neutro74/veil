@@ -184,3 +184,53 @@ Celeste (source-only, needs an emsdk build), Stardew Valley (build repo gone). N
 
 The six extra retro emulated titles from the earlier batch were reverted; the nine curated emulated
 classics remain.
+
+## Roblox Web Play (2026-12-07)
+
+Roblox now ships an official browser client: `WebClientApp`, an Emscripten/WebAssembly build of its
+engine using JSPI, WebGPU (WebGL 2 fallback), WebAssembly threads and WebTransport. It is not a
+stream and not an Android emulator; the Chromebook does the rendering. The card opens Roblox's
+client home in a top-level tab, which is required: the player needs cross-origin isolation.
+
+- Host: `webblox` (`elithebest222-gg/ro26`) at commit `3d4cebb7bf5ec18de9989117a8565971c0a5277e`.
+- Engine pin: `WebClientApp` `0.749.0.7491426`, `version-aef21dbbee1e453e`, 104,059,139-byte
+  `WebClient.wasm` split into 32 MiB parts, 2,913 content files / 130,308,845 bytes.
+- Build: `scripts/vendor-roblox.mjs` → `public/games/roblox/` (ignored by git, like the other
+  vendored games). The engine is copied locally; the player's service worker reassembles the wasm
+  parts. `GAMES_SKIP=1` skips it; `--force` rebuilds.
+- Wisp: `src/js/lib/settings.js` is patched so the default relay is Veil's own
+  `ws(s)://<host>/wisp/<shroud:auth>/`. The home and player both read it. This is what makes
+  Roblox sign-in work: Roblox ties the session to the relay's location, and Veil's relay is on the
+  player's own network.
+- Verified on the Ryzen host: home/charts load over Veil's Wisp, the sign-in modal opens, the
+  player reports `crossOriginIsolated: true`, the pinned engine starts, and an unauthenticated
+  join reaches Roblox's `Not authorized … error 524` (expected without an account).
+- Hardware: Roblox's stated Web Play floor is 6 GB RAM and a 4-core 64-bit CPU. The N4000/4 GB
+  Chromebooks are below that. The client reads `navigator.deviceMemory` and
+  `navigator.hardwareConcurrency`; emulating 4 GB/2 cores did not block the engine, but performance
+  there is not verified. Settings can force WebGL 2 instead of WebGPU.
+
+## GMod: cross-origin iframe fix (2026-12-07)
+
+Garry's Web's service worker gives it COOP/COEP, but a cross-origin frame cannot become
+cross-origin isolated inside Veil's player: with COEP the first CDN response is blocked before its
+worker exists, and without COEP the frame stays non-isolated. The player now navigates the new game
+tab to Garry's Web as the top-level document. Verified on v59:
+
+- base: final URL `…/v59/web/index.html?edition=base…`, `crossOriginIsolated: true`.
+- extended: `edition=extended`, `crossOriginIsolated: true`, and `../game-ext-index.json` is 200
+  with `cstrike`, `dod`, `hl2`, `hl2mp`, `portal`, `ep2`, `episodic`, `lostcoast`, `garrysmod`,
+  `wasm-addons`, `wasm-addons.json`. v59 does publish Extended through the CDN service worker;
+  direct HTTP requests to the index 404 by design.
+- A same-origin reverse proxy of the 40+ GB CDN root would be needed to keep GWeb inside the shard
+  iframe. Not done; top-level is the working route.
+
+## More multiplayer (2026-12-07)
+
+- **Rocket League** (`squidward5/rl-webport`): 62 MB mirrored under `public/play/g/rocketleague/`.
+  Start screen verified; its matchmaker gateway (`rl-gw-…workers.dev/mm`) reports live population.
+  Full match not verified in headless Chromium (SwiftShader OOM after ~4 minutes).
+- **WebLiero**: mirrored `public/play/g/webliero/`; API and peer relay proxied same-origin by
+  `server/index.mjs` (`/play/g/webliero/api/`, `/play/g/webliero/p2p/`). Joined a live Pro Mode
+  server, ping 23 ms, FPS 60, and reached the in-game view. Missing base assets (`flags.png`,
+  `keyboard-layout.svg`, `soundpacks/promode.zip`) were mirrored too.

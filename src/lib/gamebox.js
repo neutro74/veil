@@ -65,28 +65,29 @@ const WEB_PORTS = [
   { id: 'toasterball', title: 'Toasterball', appid: 1142810, year: 2021, kind: 'Sports', port: 'Unity WebGL', web: 'play/g/toasterball/play.html', coi: true, about: 'Toasters playing football: bounce, bump and score in local or online matches.' },
   { id: 'mindustry', title: 'Mindustry', appid: 1127400, year: 2019, kind: 'Strategy', port: 'TeaVM port', web: 'play/g/mindustry/', coi: false, about: 'Mine, conveyor and turret your way across Serpulo in the factory-building tower defense.' },
   { id: 'gstrike', title: 'CS 1.6: Global Strike', appid: 10, year: 2003, kind: 'Shooter', port: 'WebXash', web: 'play/g/gstrike/', coi: true, about: 'Counter-Strike 1.6 through the WebXash client. Add a WebXash server address to play; the client loads the game files from it.' },
+  { id: 'rocketleague', title: 'Rocket League', appid: 252950, year: 2015, kind: 'Sports', port: 'Unreal WASM port', web: 'play/g/rocketleague/', coi: true, about: 'Cars playing soccer with rocket boost. This web port keeps the car physics and adds online matchmaking through its own relay.' },
+  { id: 'webliero', title: 'WebLiero', year: 1998, kind: 'Arena', port: 'Browser port', web: 'play/g/webliero/', cover: 'covers/webliero.jpg', hero: 'covers/webliero-hero.jpg', about: 'The 1998 destructible-terrain duel, remade for the browser with live online rooms. Join a server, pick a weapon, and dig in.' },
+  { id: 'roblox', title: 'Roblox', year: 2006, kind: 'Platform', port: 'Roblox Web Play', web: 'games/roblox/', cover: 'covers/roblox.jpg', hero: 'covers/roblox-hero.jpg', direct: true, about: 'Roblox’s official Web Play beta: its own engine compiled to WebAssembly and rendered with WebGPU, signing in and joining through Veil’s Wisp relay. Roblox lists 6 GB RAM and a 4-core CPU as the floor; 4 GB Chromebooks are below it.' },
 ];
 GAMES.push(...WEB_PORTS);
 
 // Garry's Mod Extended: the same game with the other Source content mounted (HL2, HL2: Deathmatch,
-// CS:S, DoD:S). It is a second Garry's Web build with its own CDN root, so the card only appears when the
-// build is actually published. Set VITE_GARRYS_WEB_EXT to that root (for example
-// https://cdn.staticdelivr.com/gh/neutro74/garrys-web/v60/) at build time.
-const EXTENDED_ROOT = import.meta.env.VITE_GARRYS_WEB_EXT || '';
-if (EXTENDED_ROOT) {
-  GAMES.push({
-    id: 'gmod-ext',
-    title: "Garry's Mod: Extended",
-    appid: 4000,
-    year: 2006,
-    kind: 'Sandbox',
-    port: "Garry's Web Extended",
-    gweb: true,
-    edition: 'extended',
-    gwebRoot: EXTENDED_ROOT,
-    about: 'Garry’s Mod with Half-Life 2, HL2: Deathmatch, Counter-Strike: Source and Day of Defeat: Source content mounted. The host’s tab is the server; peers join over WebRTC.',
-  });
-}
+// CS:S, DoD:S). The v59 CDN build publishes game-ext-index.json and the game/ext tree through its service
+// worker (a direct HTTP request 404s; the SW answers from the manifest chunks). Set VITE_GARRYS_WEB_EXT to
+// another root to test a newer build.
+const EXTENDED_ROOT = import.meta.env.VITE_GARRYS_WEB_EXT || GARRYS_WEB_ROOT;
+GAMES.push({
+  id: 'gmod-ext',
+  title: "Garry's Mod: Extended",
+  appid: 4000,
+  year: 2006,
+  kind: 'Sandbox',
+  port: "Garry's Web Extended",
+  gweb: true,
+  edition: 'extended',
+  gwebRoot: EXTENDED_ROOT,
+  about: 'Garry’s Mod with Half-Life 2, HL2: Deathmatch, Counter-Strike: Source and Day of Defeat: Source content mounted. The host’s tab is the server; peers join over WebRTC.',
+});
 
 // Steam art, fetched and kept by the Pi.
 export function artBase(appid) {
@@ -112,6 +113,9 @@ export function logoOf(g) {
 export function playUrl(g) {
   const u = new URL('play/', BASE);
   const p = { game: g.id, name: g.title };
+  // Roblox Web Play has to be the top-level page: its engine needs cross-origin isolation, which a
+  // cross-origin frame cannot get from the player. The card opens its own client tab.
+  if (g.direct) return new URL(g.web, BASE).href;
   if (g.web) {
     // A self-hosted web port: public/play/ frames it same-origin. No proxy, so its own WebSockets,
     // WebAssembly and workers behave exactly as they do when the game is opened directly.

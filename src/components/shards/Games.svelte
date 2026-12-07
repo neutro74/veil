@@ -16,7 +16,7 @@
   let sizes = $state({});
   packSizes().then((s) => (sizes = s));
 
-  const FEATURED = ['mc-263', 'skate3', 'hl2', 'gmod', 'portal', 'terraria', 'deltarune'].map((id) => GAMES.find((g) => g.id === id));
+  const FEATURED = ['roblox', 'mc-263', 'skate3', 'hl2', 'gmod', 'portal', 'terraria', 'deltarune'].map((id) => GAMES.find((g) => g.id === id));
   let hero = $state(0);
   let logoBroken = $state('');
   let paused = false;
@@ -28,7 +28,7 @@
 
   const recent = $derived(mine.data.recent.map((id) => GAMES.find((g) => g.id === id)).filter(Boolean).slice(0, 5));
   const favs = $derived(GAMES.filter((g) => mine.data.fav.includes(g.id)));
-  const NEW = ['papersplease', 'toasterball', 'mindustry', 'superflight', 'gstrike', 'baldi-birthday', 'mc-263', 'skate3', 'mc-mod-ultimate']
+  const NEW = ['roblox', 'gmod-ext', 'rocketleague', 'webliero', 'papersplease', 'toasterball', 'mindustry', 'superflight', 'gstrike', 'baldi-birthday', 'mc-263', 'skate3']
     .map((id) => GAMES.find((g) => g.id === id))
     .filter(Boolean);
 

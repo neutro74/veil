@@ -312,15 +312,18 @@ async function garrysWeb(root) {
   const page = root + 'web/index.html';
   $('alt').classList.add('can');
   $('alt').onclick = () => location.assign(page);
-  // Its service worker gives the frame cross-origin isolation; it must be in place before the frame loads, or the
-  // first (un-isolated) response couldn't sit inside this isolated page.
-  try {
-    await navigator.serviceWorker.register(root + 'cdn-sw.js', { scope: root });
-    const reg = await navigator.serviceWorker.getRegistration(root);
-    const w = reg?.installing || reg?.waiting;
-    if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
-  } catch {
-    return fail('Garry’s Web couldn’t start here.');
+  // A same-origin root can register its isolation worker before the frame loads. The public CDN root is
+  // cross-origin: its own web/index.html registers cdn-sw.js inside the frame, so the outer page must not.
+  const sameOrigin = new URL(root, location.href).origin === location.origin;
+  if (sameOrigin) {
+    try {
+      await navigator.serviceWorker.register(root + 'cdn-sw.js', { scope: root });
+      const reg = await navigator.serviceWorker.getRegistration(root);
+      const w = reg?.installing || reg?.waiting;
+      if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
+    } catch {
+      return fail('Garry’s Web couldn’t start here.');
+    }
   }
   // The engine's size, from the window: Garry's Web would take the screen's when the window nearly fills it, and some
   // browsers (Firefox's fingerprinting protection) report a made-up screen size, which stretched the picture.
@@ -330,6 +333,13 @@ async function garrysWeb(root) {
   const p = new URLSearchParams({ edition: q.get('edition') === 'extended' ? 'extended' : 'base', res });
   if (q.get('player')) p.set('name', q.get('player'));
   if (q.get('steam')) p.set('steamid', q.get('steam'));
+  // A cross-origin Garry's Web cannot be cross-origin isolated inside this page: with COEP the first
+  // response is blocked before its service worker exists, and without COEP the frame stays isolated
+  // from the engine. It has to be the tab's top-level document.
+  if (!sameOrigin) {
+    location.assign(page + '?' + p);
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.id = 'gw';
   frame.allow = 'fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; local-network-access; screen-wake-lock';
@@ -359,9 +369,11 @@ async function garrysWeb(root) {
   };
   frame.addEventListener('load', tame);
   setInterval(tame, 300);
+  // A cross-origin frame keeps its own loading screen; the outer player cannot watch its DOM, so reveal it on load.
+  if (!sameOrigin) frame.addEventListener('load', () => setTimeout(finish, 1200));
   $('back').onclick = () => (history.length > 1 ? history.back() : window.close());
   const started = Date.now();
-  const watch = setInterval(() => {
+  const watch = !sameOrigin ? null : setInterval(() => {
     let d;
     try {
       d = frame.contentDocument;
@@ -406,11 +418,10 @@ async function garrysWeb(root) {
     if (q.get('coi') === '1' && !(await isolate())) return fail('This browser would not let the game use threads here.');
     return frameGame(frameSrc);
   }
+  // Garry's Web isolates itself inside its iframe. Keeping the outer player out of COI lets the cross-origin
+  // CDN document load at all; a COEP page would block its first response before its service worker exists.
+  if (q.get('gweb')) return garrysWeb(q.get('gweb'));
   if (!(await isolate())) return fail('This browser would not let the game use threads here.');
-  if (q.get('gweb')) {
-    sessionStorage.removeItem('veil.play.isolation');
-    return garrysWeb(q.get('gweb'));
-  }
   sessionStorage.removeItem('veil.play.isolation');
   canvas.width = innerWidth * devicePixelRatio;
   canvas.height = innerHeight * devicePixelRatio;
