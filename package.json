@@ -11,7 +11,8 @@
     "cloak-assets": "node tools/cloak-assets.mjs",
     "vendor:games": "node scripts/vendor-games.mjs",
     "check:headers": "node tests/headers.mjs",
-    "vendor:roblox": "node scripts/vendor-roblox.mjs"
+    "vendor:roblox": "node scripts/vendor-roblox.mjs",
+    "check:ai": "node tests/ai-continue.mjs"
   },
   "license": "AGPL-3.0-only",
   "devDependencies": {

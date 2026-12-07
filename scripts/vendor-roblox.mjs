@@ -6,7 +6,7 @@
 // Roblox pins the engine version itself (engine/pin.json). webblox only provides the host page,
 // the COI service worker, the Wisp networking and the launcher.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -73,4 +73,15 @@ writeFileSync(home, h);
 run('npm', ['ci', '--no-audit', '--no-fund']);
 console.log('roblox: building webblox with the pinned engine…');
 run(process.execPath, [join(CACHE, 'scripts', 'build.mjs'), '--engine', 'local', '--out', TARGET]);
+// The performance page opens the player with ?perf=1; keep the overlay next to it in every rebuild.
+const perf = join(ROOT, 'scripts', 'roblox-perf.js');
+if (existsSync(perf)) {
+  copyFileSync(perf, join(TARGET, 'player', 'perf.js'));
+  const idx = join(TARGET, 'player', 'index.html');
+  let html = readFileSync(idx, 'utf8');
+  if (!html.includes('perf.js')) {
+    html = html.replace('</body>', '<script src="perf.js"></script>\n</body>');
+    writeFileSync(idx, html);
+  }
+}
 console.log('roblox: built ' + TARGET);

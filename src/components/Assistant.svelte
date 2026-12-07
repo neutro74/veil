@@ -152,6 +152,7 @@
             <div class="dots" in:fade={{ duration: 150 }}><i></i><i></i><i></i></div>
           {/if}
           {#if it.error}<div class="err" in:fade>{it.error}</div>{/if}
+          {#if it.done && it.truncated}<div class="err" in:fade>Output limit reached; the answer is incomplete.</div>{/if}
           {#if it.done && answerOf(it)}
             <div class="foot" in:fade={{ duration: 200 }}>
               <button

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roblox Web Play — performance test</title>
+<style>
+  :root { color-scheme: dark; --bg:#0c0d12; --panel:#14161f; --text:#e9e9f1; --muted:#9c9eb0; --faint:#62647a; --line:rgba(255,255,255,.1); --blue:#3b82f6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:32px 22px 60px; }
+  h1 { font-size:30px; letter-spacing:-.03em; margin:0 0 6px; }
+  p { color:var(--muted); margin:0 0 20px; max-width:640px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--faint); margin:0 0 12px; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12px/1.55 ui-monospace,monospace; color:var(--muted); }
+  label { display:block; margin:12px 0 0; color:var(--muted); font-size:12.5px; }
+  input, select { width:100%; margin-top:5px; padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:#0b0c12; color:var(--text); font:inherit; }
+  .row { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+  button { border:0; border-radius:9px; padding:10px 14px; font:inherit; font-weight:600; cursor:pointer; }
+  .primary { background:var(--blue); color:#fff; }
+  .quiet { background:rgba(255,255,255,.08); color:var(--text); }
+  .warn { margin-top:14px; padding:10px 12px; border-radius:9px; background:rgba(245,158,11,.12); color:#fbbf24; font-size:12.5px; border:1px solid rgba(245,158,11,.25); }
+  .ok { color:#4ade80; }
+  .bad { color:#f87171; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Roblox Web Play — performance test</h1>
+  <p>Roblox’s official browser client renders locally; this page reports the GPU and device it sees, then opens a public experience with an FPS/memory overlay. Sign in on the Roblox card first.</p>
+  <div class="grid">
+    <section>
+      <h2>This browser / GPU</h2>
+      <pre id="device">Reading…</pre>
+    </section>
+    <section>
+      <h2>Test</h2>
+      <label>Experience (place ID)<input id="place" value="189707" inputmode="numeric"></label>
+      <label>Renderer<select id="renderer"><option value="auto">Auto (WebGPU, then WebGL 2)</option><option value="webgpu">WebGPU</option><option value="webgl">WebGL 2</option></select></label>
+      <label>Game connection<select id="conn"><option value="auto">Auto (direct, then Wisp)</option><option value="direct">Direct to Roblox</option><option value="wisp">Always through Wisp</option></select></label>
+      <div class="row">
+        <button class="quiet" id="signin">Open Roblox sign-in</button>
+        <button class="primary" id="start">Open player + FPS overlay</button>
+      </div>
+      <div class="warn" id="warn" hidden></div>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const info = {};
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (gl) {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    info.webgl = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'WebGL 2';
+  } else info.webgl = 'unavailable';
+  info.cores = navigator.hardwareConcurrency || 'unknown';
+  info.deviceMemory = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'not exposed';
+  info.wasm = typeof WebAssembly === 'object';
+  info.wasmThreads = typeof SharedArrayBuffer === 'function';
+  info.webTransport = typeof WebTransport === 'function';
+  info.crossOriginIsolated = crossOriginIsolated;
+  info.veilSession = !!(() => { try { return localStorage.getItem('shroud:auth'); } catch { return false; } })();
+  function draw() { $('device').textContent = JSON.stringify(info, null, 2); renderWarnings(); }
+  draw();
+  (async () => {
+    try {
+      if (!navigator.gpu) { info.webgpu = 'navigator.gpu unavailable'; draw(); return; }
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) { info.webgpu = 'no adapter'; draw(); return; }
+      const i = adapter.info || {};
+      info.webgpu = [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' / ') || 'adapter available';
+      info.webgpuFeatures = [...adapter.features].slice(0, 8);
+      draw();
+    } catch (e) { info.webgpu = 'error: ' + e.message; draw(); }
+  })();
+  function renderWarnings() {
+    const warnings = [];
+    if ((navigator.deviceMemory && navigator.deviceMemory < 6) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency < 4)) {
+      warnings.push('Roblox lists 6 GB RAM and a 4-core CPU as the Web Play floor. This device reports ' + (navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'unknown RAM') + ' and ' + (navigator.hardwareConcurrency || '?') + ' threads; expect low FPS or memory pressure.');
+    }
+    if (!info.veilSession) warnings.push('No Veil session in this browser. Roblox sign-in and joining through Veil\'s Wisp will fail here; open this page in Veil where you are signed in.');
+    if (info.webgpu === 'no adapter' || info.webgpu === 'navigator.gpu unavailable' || (typeof info.webgpu === 'string' && info.webgpu.startsWith('error:'))) warnings.push('This browser has no usable WebGPU adapter; Roblox will use WebGL 2.');
+    $('warn').hidden = !warnings.length;
+    $('warn').textContent = warnings.join(' ');
+  }
+  function wisp() {
+    let key = '';
+    try { key = localStorage.getItem('shroud:auth') || ''; } catch {}
+    return key ? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/wisp/${encodeURIComponent(key)}/` : '';
+  }
+  function save() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem('webblox:settings') || '{}'); } catch {}
+    s.renderer = $('renderer').value;
+    s.gameConnection = $('conn').value;
+    const w = wisp();
+    if (w) s.wispUrl = w;
+    localStorage.setItem('webblox:settings', JSON.stringify(s));
+  }
+  $('signin').onclick = () => window.open('/games/roblox/', '_blank', 'noopener');
+  $('start').onclick = () => {
+    save();
+    const place = ($('place').value || '').trim();
+    if (!/^[0-9]{3,20}$/.test(place)) { $('place').focus(); return; }
+    window.open(`/games/roblox/player/?placeId=${encodeURIComponent(place)}&perf=1`, '_blank', 'noopener');
+  };
+</script>
+</body>
+</html>

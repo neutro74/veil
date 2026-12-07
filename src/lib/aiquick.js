@@ -2,7 +2,7 @@
 // onText gets the answer so far as it streams; resolves with the whole answer.
 import { aiStream } from './engines.js';
 
-export async function complete({ system, messages, effort = 'low' }, onText = () => {}, signal = new AbortController().signal) {
+export async function complete({ system, messages, effort = 'low', onTruncated = () => {} }, onText = () => {}, signal = new AbortController().signal) {
   const stream = await aiStream({ effort, messages: [{ role: 'system', content: system }, ...messages], tools: [] }, signal);
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   signal.addEventListener('abort', () => reader.cancel().catch(() => {}), { once: true });
@@ -22,6 +22,7 @@ export async function complete({ system, messages, effort = 'low' }, onText = ()
         out += m.c;
         onText(out);
       }
+      if (m.x === 'length') onTruncated();
       if (m.e) throw new Error(m.e);
     }
   }

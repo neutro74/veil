@@ -8,6 +8,8 @@ const EFFORTS = new Set(['low', 'high']);
 const MAX_MESSAGES = 80;
 const MAX_CHARS = 600_000;
 const MAX_ACTIVE = 6;
+const MAX_CONTINUATIONS = 3;
+const CONTINUE = 'Continue exactly where you stopped. Do not repeat any text already written; output only the continuation.';
 let active = 0;
 
 export const aiEnabled = () => !!KEY;
@@ -67,6 +69,8 @@ async function* lines(body) {
         continue;
       }
       const d = j.choices?.[0]?.delta;
+      const finish = j.choices?.[0]?.finish_reason;
+      if (finish) yield JSON.stringify({ x: finish }) + '\n';
       if (d?.reasoning_content) yield JSON.stringify({ r: d.reasoning_content }) + '\n';
       if (d?.content) yield JSON.stringify({ c: d.content }) + '\n';
       if (d?.tool_calls?.length) {
@@ -75,6 +79,69 @@ async function* lines(body) {
       }
       if (j.usage) yield JSON.stringify({ u: { in: j.usage.prompt_tokens, out: j.usage.completion_tokens } }) + '\n';
     }
+  }
+}
+
+async function fetchChat(messages, req, signal) {
+  return fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: MODEL,
+      reasoning_effort: EFFORTS.has(req.effort) ? req.effort : 'low',
+      max_tokens: 8192,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages,
+      ...(req.tools ? { tools: req.tools } : {}),
+    }),
+    signal,
+  });
+}
+
+// A large file or page does not fit in one 8K-token answer. If DeepSeek stops for length, carry
+// the partial answer back as an assistant turn and ask for the exact continuation, up to a few
+// rounds. One continuous stream reaches the page, so callers see one answer.
+async function* continued(req, first, signal) {
+  let answer = '';
+  let body = first;
+  for (let round = 0; ; round++) {
+    let finish = '';
+    let tools = false;
+    for await (const line of lines(body)) {
+      let m;
+      try { m = JSON.parse(line); } catch { continue; }
+      if (m.c) {
+        answer += m.c;
+        yield line;
+      } else if (m.r || m.u) {
+        yield line;
+      } else if (m.t) {
+        tools = true;
+        yield line;
+      } else if (m.x) {
+        finish = m.x;
+      }
+    }
+    if (signal.aborted) return;
+    if (finish !== 'length' || tools || !answer || round >= MAX_CONTINUATIONS) {
+      if (finish === 'length') yield JSON.stringify({ x: 'length' }) + '\n';
+      return;
+    }
+    yield JSON.stringify({ x: 'continue' }) + '\n';
+    let next;
+    try {
+      next = await fetchChat([...req.messages, { role: 'assistant', content: answer }, { role: 'user', content: CONTINUE }], req, signal);
+    } catch (e) {
+      if (!signal.aborted) yield JSON.stringify({ e: `Could not continue: ${e.message}` }) + '\n';
+      return;
+    }
+    if (!next.ok) {
+      const text = await next.text().catch(() => '');
+      yield JSON.stringify({ e: `DeepSeek: ${String(text).slice(0, 300) || next.statusText}` }) + '\n';
+      return;
+    }
+    body = next.body;
   }
 }
 
@@ -93,20 +160,7 @@ export async function aiChat(raw, signal) {
   active++;
   let r;
   try {
-    r = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: MODEL,
-        reasoning_effort: EFFORTS.has(req.effort) ? req.effort : 'low',
-        max_tokens: 8192,
-        stream: true,
-        stream_options: { include_usage: true },
-        messages: req.messages,
-        ...(req.tools ? { tools: req.tools } : {}),
-      }),
-      signal,
-    });
+    r = await fetchChat(req.messages, req, signal);
   } catch (e) {
     active--;
     return { status: 502, text: `Could not reach DeepSeek: ${e.message}` };
@@ -120,7 +174,7 @@ export async function aiChat(raw, signal) {
     } catch {}
     return { status: r.status, text: `DeepSeek: ${String(msg).slice(0, 300) || r.statusText}` };
   }
-  const stream = Readable.from(lines(r.body));
+  const stream = Readable.from(continued(req, r.body, signal));
   stream.once('close', () => active--);
   return { status: 200, stream };
 }

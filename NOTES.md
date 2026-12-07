@@ -244,3 +244,23 @@ Verified:
   `server/index.mjs` (`/play/g/webliero/api/`, `/play/g/webliero/p2p/`). Joined a live Pro Mode
   server, ping 23 ms, FPS 60, and reached the in-game view. Missing base assets (`flags.png`,
   `keyboard-layout.svg`, `soundpacks/promode.zip`) were mirrored too.
+
+## Large AI answers and Roblox performance page (2026-12-07)
+
+The assistant's one-shot answers had a hard 8,192-token output limit and no truncation signal. A large
+HTML page or source file that asked for the complete file simply ended mid-block; there was no error,
+and the apply step could not find a closed fence. `server/ai.mjs` now watches `finish_reason`: when
+DeepSeek stops for `length`, it carries the partial answer back as an assistant turn and asks for the
+exact continuation, up to three extra rounds, in one continuous stream. If it is still truncated, the
+server emits `{x:'length'}`; `aiquick.complete` reports it, the Code/HTML assistant refuses to apply
+an incomplete answer, and offers a **Continue** button that appends another continuation. The main
+Assistant marks the answer incomplete. `tests/ai-continue.mjs` verifies the two-call join with a mock
+SSE stream; the live DeepSeek path was not tested in dev because no key is configured there.
+
+Roblox performance page: `/roblox-test/` reports the browser's WebGPU/WebGL renderer,
+`deviceMemory`, cores, WebTransport and Veil session, warns below Roblox's 6 GB / 4-core floor, and
+opens the player with `?perf=1`. `scripts/roblox-perf.js` is copied into the vendored player by
+`scripts/vendor-roblox.mjs`; it shows FPS, frame time, JS heap, RAM, cores and the renderer. In the
+OpenCode desktop browser on this host it reports `ANGLE (AMD, AMD Radeon Graphics ...)`, 16 GB /
+16 cores, no WebGPU adapter, and the Roblox engine loaded with COI true and drew at ~30 FPS on the
+unauthenticated error screen. That is not an in-game benchmark.

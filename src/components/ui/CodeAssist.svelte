@@ -23,7 +23,7 @@
     q = q.trim();
     if (!q || busy) return;
     items.push({ role: 'user', text: label ?? q, prompt: q });
-    items.push({ role: 'assistant', text: '', done: false, applied: false });
+    items.push({ role: 'assistant', text: '', done: false, applied: false, truncated: false });
     const it = items[items.length - 1];
     busy = true;
     ctrl = new AbortController();
@@ -31,17 +31,54 @@
     log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' });
     try {
       const history = items.slice(0, -2).flatMap((x) => (x.role === 'user' ? [{ role: 'user', content: x.prompt }] : x.text ? [{ role: 'assistant', content: x.text }] : []));
+      let cut = false;
       await complete(
-        { system: `${system}\n\n${context()}`, messages: [...history.slice(-8), { role: 'user', content: q }] },
+        { system: `${system}\n\n${context()}`, messages: [...history.slice(-8), { role: 'user', content: q }], onTruncated: () => { cut = true; } },
         (t) => {
           it.text = t;
           if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 80) log.scrollTop = log.scrollHeight;
         },
         ctrl.signal,
       );
+      it.truncated = cut;
     } catch (e) {
       if (!ctrl.signal.aborted) it.text = it.text || `Couldn't answer: ${e.message}`;
     } finally {
+      it.done = true;
+      busy = false;
+    }
+  }
+
+  // The model's own output limit is per answer. Carry the partial answer back and ask for the
+  // continuation, so a large HTML or source file can finish instead of ending mid-block.
+  async function continueItem(it) {
+    if (busy || !it.truncated) return;
+    const idx = items.indexOf(it);
+    if (idx < 0) return;
+    const prior = it.text;
+    const history = items.slice(0, idx).flatMap((x) => (x.role === 'user' ? [{ role: 'user', content: x.prompt }] : x.text ? [{ role: 'assistant', content: x.text }] : []));
+    busy = true;
+    ctrl = new AbortController();
+    it.done = false;
+    it.truncated = false;
+    let cut = false;
+    try {
+      await complete(
+        {
+          system: `${system}\n\n${context()}`,
+          messages: [...history.slice(-8), { role: 'assistant', content: prior }, { role: 'user', content: 'Continue exactly where you stopped. Do not repeat text already written; output only the continuation.' }],
+          onTruncated: () => { cut = true; },
+        },
+        (t) => {
+          it.text = prior + t;
+          if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 80) log.scrollTop = log.scrollHeight;
+        },
+        ctrl.signal,
+      );
+    } catch (e) {
+      if (!ctrl.signal.aborted) it.text = it.text || `Couldn't continue: ${e.message}`;
+    } finally {
+      it.truncated = cut;
       it.done = true;
       busy = false;
     }
@@ -93,13 +130,19 @@
       {:else}
         <div class="a" in:fade={{ duration: 200 }}>
           {#if it.text}<div class="md">{@html markdown(it.text)}</div>{:else}<div class="dots"><i></i><i></i><i></i></div>{/if}
-          {#if it.done && hasCode(it.text)}
+          {#if it.done && hasCode(it.text) && !it.truncated}
             <div class="ap" transition:slide={{ duration: 200 }}>
               {#if it.applied}
                 <span class="did"><Check size={14} /> Applied</span>
               {:else}
                 <button class="apply" onclick={() => doApply(it)}><Check size={14} /> Apply to your code</button>
               {/if}
+            </div>
+          {/if}
+          {#if it.done && it.truncated}
+            <div class="cut" transition:slide={{ duration: 200 }}>
+              <span>Output limit reached. The answer is incomplete.</span>
+              <button type="button" onclick={() => continueItem(it)} disabled={busy}>Continue</button>
             </div>
           {/if}
         </div>
@@ -229,6 +272,27 @@
     overflow: auto;
     font-size: 12px;
   }
+  .cut {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .cut button {
+    margin-left: auto;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: var(--text);
+    color: var(--bg);
+    font: inherit;
+    font-weight: 600;
+  }
+  .cut button:disabled { opacity: .5; }
   .ap {
     margin-top: 8px;
   }

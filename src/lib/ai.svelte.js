@@ -193,7 +193,7 @@ export async function send(text) {
   if (settings.ai.memory !== false && !library.memLoaded) await loadMemories();
   chat.items.push({ role: 'user', text });
   api.push({ role: 'user', content: text });
-  chat.items.push({ role: 'assistant', parts: [], error: '', done: false, usage: null });
+  chat.items.push({ role: 'assistant', parts: [], error: '', done: false, usage: null, truncated: false });
   const item = chat.items[chat.items.length - 1];
   chat.busy = true;
   ctrl = new AbortController();
@@ -237,6 +237,7 @@ export async function send(text) {
           }
         }
         if (m.u) item.usage = { in: (item.usage?.in ?? 0) + m.u.in, out: (item.usage?.out ?? 0) + m.u.out };
+        if (m.x === 'length') item.truncated = true;
       }
       if (think?.live) (think.live = false), (think.ms = Date.now() - think.started);
       if (signal.aborted) {
