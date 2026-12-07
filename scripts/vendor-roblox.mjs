@@ -66,6 +66,16 @@ let lj = readFileSync(launcherJs, 'utf8');
 lj = lj.replace('\tnavigator.serviceWorker.register("player/sw.js", { scope: "player/" }).catch(() => {});\n', '');
 writeFileSync(launcherJs, lj);
 
+// The player's own worker is the one that must install; a reload or a competing registration can
+// abort it with AbortError. Retry a couple of times instead of failing the launch.
+const playerBoot = join(CACHE, 'src', 'player', 'boot.js');
+let pb = readFileSync(playerBoot, 'utf8');
+pb = pb.replace(
+  '\tawait navigator.serviceWorker.register("sw.js", { scope: "./" });',
+  '\tfor (let i = 0; ; i++) {\n\t\ttry { await navigator.serviceWorker.register("sw.js", { scope: "./" }); break; }\n\t\tcatch (e) { if (e.name !== "AbortError" || i >= 2) throw e; await new Promise((r) => setTimeout(r, 300)); }\n\t}'
+);
+writeFileSync(playerBoot, pb);
+
 // Keep the page's own branding but make the card land on Roblox, and do not send players to an
 // external repository from inside Veil.
 const home = join(CACHE, 'src', 'index.html');
