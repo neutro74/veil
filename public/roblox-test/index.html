@@ -21,6 +21,8 @@
   button { border:0; border-radius:9px; padding:10px 14px; font:inherit; font-weight:600; cursor:pointer; }
   .primary { background:var(--blue); color:#fff; }
   .quiet { background:rgba(255,255,255,.08); color:var(--text); }
+  .note { margin:10px 0 0; color:var(--faint); font-size:12px; line-height:1.5; }
+  .note code { color:var(--muted); }
   .warn { margin-top:14px; padding:10px 12px; border-radius:9px; background:rgba(245,158,11,.12); color:#fbbf24; font-size:12.5px; border:1px solid rgba(245,158,11,.25); }
   .ok { color:#4ade80; }
   .bad { color:#f87171; }
@@ -39,7 +41,8 @@
     <section>
       <h2>Test</h2>
       <label>Experience (place ID)<input id="place" value="189707" inputmode="numeric"></label>
-      <label>Renderer<select id="renderer"><option value="auto">Auto (WebGPU, then WebGL 2)</option><option value="webgpu">WebGPU</option><option value="webgl">WebGL 2</option></select></label>
+      <label>Renderer<select id="renderer"><option value="webgl" selected>WebGL 2 (recommended on a 2 GB iGPU)</option><option value="auto">Auto (WebGPU, then WebGL 2)</option><option value="webgpu">WebGPU</option></select></label>
+      <p class="note">WebGPU asks the engine for ~2 GB of WebAssembly memory. On a 2 GB iGPU it can lose the device with <code>VK_ERROR_OUT_OF_DEVICE_MEMORY</code>; switch to WebGL 2. The two <code>.wasm.br</code>/<code>.wasm.gz</code> 404s before the plain <code>.wasm</code> are normal fallbacks.</p>
       <label>Game connection<select id="conn"><option value="auto">Auto (direct, then Wisp)</option><option value="direct">Direct to Roblox</option><option value="wisp">Always through Wisp</option></select></label>
       <div class="row">
         <button class="quiet" id="signin">Open Roblox sign-in</button>
