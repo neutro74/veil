@@ -90,7 +90,8 @@
   function wisp() {
     let key = '';
     try { key = localStorage.getItem('shroud:auth') || ''; } catch {}
-    return key ? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/wisp/${encodeURIComponent(key)}/` : '';
+    // Always use Veil's relay. With a session it is /wisp/<key>/; on an open relay /wisp/ is enough.
+    return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/wisp/${key ? encodeURIComponent(key) + '/' : ''}`;
   }
   function save() {
     let s = {};

@@ -5,8 +5,9 @@ import { Readable } from 'node:stream';
 const KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
 const MODEL = 'deepseek-flash';
 const EFFORTS = new Set(['low', 'high']);
-const MAX_MESSAGES = 80;
-const MAX_CHARS = 600_000;
+// Guards against runaway memory, not a model limit: the provider enforces its real context window.
+const MAX_MESSAGES = Math.max(1, Number(process.env.AI_MAX_MESSAGES) || 200);
+const MAX_CHARS = Math.max(600_000, Number(process.env.AI_MAX_CHARS) || 4_000_000);
 const MAX_ACTIVE = 6;
 const MAX_CONTINUATIONS = 3;
 const CONTINUE = 'Continue exactly where you stopped. Do not repeat any text already written; output only the continuation.';

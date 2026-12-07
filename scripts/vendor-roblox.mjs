@@ -48,11 +48,11 @@ const oldWisp = `// A public Wisp server so the site works out of the box. Traff
 export const DEFAULT_WISP = "wss://wisp.mercurywork.shop/";`;
 const newWisp = `// Veil's own Wisp relay is on this origin and uses the signed-in session as its key. Roblox
 // traffic is TLS end-to-end (epoxy terminates TLS in the browser), so the relay only carries
-// encrypted bytes. Without a Veil session, fall back to the public server; Settings overrides it.
+// encrypted bytes. Without a Veil session, use this origin's /wisp/; Settings overrides it.
 const VEIL_KEY = (() => { try { return localStorage.getItem("shroud:auth") || ""; } catch { return ""; } })();
 export const DEFAULT_WISP = VEIL_KEY
   ? \`\${location.protocol === "https:" ? "wss:" : "ws:"}//\${location.host}/wisp/\${encodeURIComponent(VEIL_KEY)}/\`
-  : "wss://wisp.mercurywork.shop/";`;
+  : \`\${location.protocol === "https:" ? "wss:" : "ws:"}//\${location.host}/wisp/\`;`;
 if (!s.includes('VEIL_KEY')) {
   if (!s.includes(oldWisp)) throw new Error('webblox settings.js: Wisp default not found');
   s = s.replace(oldWisp, newWisp);

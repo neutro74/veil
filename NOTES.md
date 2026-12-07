@@ -257,6 +257,10 @@ an incomplete answer, and offers a **Continue** button that appends another cont
 Assistant marks the answer incomplete. `tests/ai-continue.mjs` verifies the two-call join with a mock
 SSE stream; the live DeepSeek path was not tested in dev because no key is configured there.
 
+The artificial input guards are now `MAX_MESSAGES=200` and `MAX_CHARS=4,000,000` (override with
+`AI_MAX_MESSAGES` / `AI_MAX_CHARS`); the provider enforces the real context window. Output is still
+8,192 tokens per call, with the continuation loop above.
+
 Roblox performance page: `/roblox-test/` reports the browser's WebGPU/WebGL renderer,
 `deviceMemory`, cores, WebTransport and Veil session, warns below Roblox's 6 GB / 4-core floor, and
 opens the player with `?perf=1`. `scripts/roblox-perf.js` is copied into the vendored player by
@@ -264,3 +268,9 @@ opens the player with `?perf=1`. `scripts/roblox-perf.js` is copied into the ven
 OpenCode desktop browser on this host it reports `ANGLE (AMD, AMD Radeon Graphics ...)`, 16 GB /
 16 cores, no WebGPU adapter, and the Roblox engine loaded with COI true and drew at ~30 FPS on the
 unauthenticated error screen. That is not an in-game benchmark.
+
+The test page and player always use Veil's relay: `/wisp/<session>/` when `shroud:auth` is present,
+and `/wisp/` on an open relay. The first run used the public Wisp because the in-app browser had no
+`shroud:auth` and the page only set a relay when a key existed. With the fix, the player's saved
+settings are `{"wispUrl":"ws://localhost:8790/wisp/"}` and it loads `Natural Disaster Survival`
+through our relay; the engine still needs a signed-in Roblox account to complete the join.
