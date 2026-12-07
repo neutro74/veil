@@ -8,6 +8,7 @@ const EFFORTS = new Set(['low', 'high']);
 // Guards against runaway memory, not a model limit: the provider enforces its real context window.
 const MAX_MESSAGES = Math.max(1, Number(process.env.AI_MAX_MESSAGES) || 200);
 const MAX_CHARS = Math.max(600_000, Number(process.env.AI_MAX_CHARS) || 4_000_000);
+const MAX_TOKENS = Math.max(1, Number(process.env.AI_MAX_TOKENS) || 8192);
 const MAX_ACTIVE = 6;
 const MAX_CONTINUATIONS = 3;
 const CONTINUE = 'Continue exactly where you stopped. Do not repeat any text already written; output only the continuation.';
@@ -90,7 +91,7 @@ async function fetchChat(messages, req, signal) {
     body: JSON.stringify({
       model: MODEL,
       reasoning_effort: EFFORTS.has(req.effort) ? req.effort : 'low',
-      max_tokens: 8192,
+      max_tokens: MAX_TOKENS,
       stream: true,
       stream_options: { include_usage: true },
       messages,
