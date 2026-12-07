@@ -59,6 +59,13 @@ if (!s.includes('VEIL_KEY')) {
   writeFileSync(settings, s);
 }
 
+// The home page used to pre-register player/sw.js for the player's scope. The player registers its
+// own worker; the duplicate is aborted when both tabs race, so drop it from the launcher.
+const launcherJs = join(CACHE, 'src', 'js', 'launcher.js');
+let lj = readFileSync(launcherJs, 'utf8');
+lj = lj.replace('\tnavigator.serviceWorker.register("player/sw.js", { scope: "player/" }).catch(() => {});\n', '');
+writeFileSync(launcherJs, lj);
+
 // Keep the page's own branding but make the card land on Roblox, and do not send players to an
 // external repository from inside Veil.
 const home = join(CACHE, 'src', 'index.html');
