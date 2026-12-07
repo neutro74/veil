@@ -588,7 +588,7 @@ function menu(ext, backdrop, opts = {}) {
     const warn = problems(), hub = sharedHub();
     // Garry's Web is a fan project: say so, and whose the game is.
     const legal = `Garry's Web is an unofficial fan project, not affiliated with Facepunch Studios or Valve. ${ext ? "Garry's Mod and the bundled games belong to Facepunch Studios and Valve; addons belong to their Workshop authors." : "Garry's Mod belongs to Facepunch Studios and Valve."}`;
-    const TABS = [['play', 'Play', 'controller'], ['saves', 'Saves', 'disk'], ...(hub.url ? [['workshop', 'Workshop', 'brick'], ['chat', 'Chat', 'comments'], ['friends', 'Friends', 'group']] : []),
+    const TABS = [['play', 'Play', 'controller'], ['saves', 'Saves', 'disk'], ...(hub.url ? [['workshop', 'Workshop', 'brick']] : []),
       ['versions', 'Versions', 'package'], ['profile', 'Profile', 'user'], ['options', 'Options', 'cog']];
 
     const win = document.createElement('div');
@@ -676,7 +676,7 @@ function menu(ext, backdrop, opts = {}) {
     banner.innerHTML = `<img src="${brand('banner.png')}" alt="Garry's Web">`; right.append(banner);
     // Friends who are online (signed in only), the player's game versions, what's new, about, controls.
     let friendsCat = null;
-    if (hub.url && account()) { friendsCat = cat('Friends online', 'group', { badge: true }); right.append(friendsCat.el); }
+    friendsCat = null;
     const vs = versions().filter((v) => ids.includes(v.edition)).slice(-5).reverse();
     if (vs.length) {
       const c = cat('Your game versions', 'package'); right.append(c.el);
@@ -822,7 +822,7 @@ function menu(ext, backdrop, opts = {}) {
       hub.on('welcome', (m) => showOnline(m.online)), hub.on('friends', () => { drawFriends(); badges(); }), hub.on('presence', drawFriends), hub.on('presence-list', drawFriends),
       hub.on('my-status', drawMe), hub.on('profile', (m) => { if (m.user === account()?.user) drawMe(); })];
     // Signed in: connected from the start, so friends, private messages and notices arrive while the menu is open.
-    if (hub.url && account()) { hub.setActivity({ kind: 'launcher', detail: 'In the launcher' }); hub.connect(); ensureChat(); drawFriends(); }
+    if (hub.url && account()) { hub.setActivity({ kind: 'launcher', detail: 'In the launcher' }); hub.connect(); }
 
     // Admin accounts get an Admin tab (web/admin.js); the hub decides who is one.
     let admin = null;

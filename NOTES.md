@@ -229,9 +229,11 @@ Verified:
 - extended: different menu background, `crossOriginIsolated: true`, `game-ext-index.json` 200 with
   `cstrike`, `dod`, `hl2`, `hl2mp`, `portal`, `ep2`, `episodic`, `lostcoast`, `garrysmod`,
   `wasm-addons`, `wasm-addons.json`.
-- Garry's Web's social layer is gone from GMod: the `Shift+Tab` overlay, “Chat is in game too” toast,
-  voice HUD, and Chat/Friends tabs are hidden, the shortcut is captured and blocked, and the chat tips
-  are replaced. GMod's own in-game chat is untouched.
+- Garry's Web's social layer is gone from GMod, not just hidden: the Chat/Friends tabs are removed
+  from the launcher's tab list, `ensureChat()`/the friends category are no longer created, the in-game
+  `overlay.js` import is replaced with a null factory, the overlay/toast/voice CSS is hidden, and
+  `Shift+Tab` is captured and blocked at the page. Chat tips are replaced. GMod's own in-game chat is
+  untouched.
 
 ## More multiplayer (2026-12-07)
 

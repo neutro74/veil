@@ -119,7 +119,8 @@ import { Lobby } from './lobby.js';
 import { hubUrl, sharedHub } from './hub.js';
 import { steamAccount, accountId, ticket as steamTicket, keepalive as steamKeepalive } from './steam-account.js';
 import { gameDirName, autoPush, syncCloud } from './cloud-sync.js';
-import { createOverlay } from './overlay.js';
+// Garry's Web's chat/voice overlay is not part of Garry's Mod.
+const createOverlay = () => null;
 
 // This player's files: the guest's folder, or the signed-in account's (web/cloud-sync.js; the launcher synced it already).
 const storage = await openStorage({ library: launchAddons(version), dir: gameDirName() }).catch(e => { status.textContent = `Storage failed: ${e.message}`; throw e; });
