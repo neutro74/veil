@@ -17,7 +17,7 @@ function load(...files) {
   }
   return true;
 }
-const hasUV = load('a/24c817c4fe.js', 'a/0eab994366.js', 'a/bdaf47b5db.js');
+const hasUV = load('a/24c817c4fe.js', 'a/5a924c2e97.js', 'a/bdaf47b5db.js');
 const hasScramjet = load('a/8053097259.js');
 
 // Ultraviolet starts its bare-mux client on construction, so it waits until a UV page is opened.

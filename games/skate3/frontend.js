@@ -384,21 +384,18 @@ export function createFrontend({ store, start, gpuProblem }) {
     return link;
   }
 
-  // --- 1. Boot notice: the fan game disclaimer, in the spot where the original
+  // --- 1. Boot notice, in the spot where the original
   // shows its own boot notices. Plain white on black, as those were. ---
   function notice() {
     show(() => {
       stage.append(el('div', 'fe-black'));
       const box = el('div', 'fe-notice fe-fade');
       box.append(el('div', 'fe-notice-logo', skateMark(64)));
-      box.append(text('THIS IS A FAN GAME', { size: 30, color: '#ffffff', glowColor: '#3fb6ff' }));
+      box.append(text('PORT CARVERTON', { size: 30, color: '#ffffff', glowColor: '#3fb6ff' }));
       box.append(el('div', 'fe-notice-rule'));
       const body = el('div', 'fe-notice-body');
       body.innerHTML = `
-        <p><b>Not made by EA.</b> This is an unofficial, non-commercial fan game. It is not made, endorsed
-        or supported by Electronic Arts or Black Box. skate. and Skate 3 are trademarks of Electronic Arts.</p>
-        <p>No game content is hosted here; the server only runs the engine. You bring your own legally owned
-        copy of Skate 3, converted on your own machine.</p>
+        <p>Skate 3 in your browser, on a Rust and WebGPU engine.</p>
         <p>Settings are saved in this browser. Don't close the tab while the game is loading.</p>`;
       box.append(body);
       box.append(el('div', 'fe-contact', el('span', 'fe-contact-label', document.createTextNode('QUESTIONS / BUGS')), contactLink()));
@@ -463,13 +460,11 @@ export function createFrontend({ store, start, gpuProblem }) {
       const box = el('div', 'fe-title');
       box.append(titleLogo());
       box.append(el('div')); // line break between the logo and its subtitle
-      box.append(el('div', 'fe-title-sub', text('RUST ENGINE  ·  FAN GAME', { size: 18, color: '#cfeeff', glowColor: '#2b9bea' })));
+      box.append(el('div', 'fe-title-sub', text('RUST ENGINE  ·  WEBGPU', { size: 18, color: '#cfeeff', glowColor: '#2b9bea' })));
       stage.append(box);
       stage.append(el('div', 'fe-press', text('PRESS START', { size: 30, color: '#ffffff', glowColor: '#36b3ff' })));
       const legal = el('div', 'fe-legal');
       legal.append(
-        document.createTextNode('Unofficial fan game. Not made, endorsed or supported by Electronic Arts or Black Box. Bring your own copy of Skate 3.'),
-        el('br'),
         document.createTextNode('Contact: '),
         contactLink());
       stage.append(legal);

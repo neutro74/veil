@@ -192,8 +192,7 @@ const TIPS = [
   'Port Carverton is big. Choose World in the Freeskate menu to go somewhere else.',
   'Bailing is part of skating. Hardcore difficulty makes every landing count.',
   'Land on your bolts. Keep the board level before you touch down.',
-  'Ollie into a rail or ledge and hold the stick to keep the grind going.',
-  'This is a fan game, not an EA release. Questions or bugs: root@aaddpp.lol',
+  'Ollie into a rail or ledge and hold the stick to keep the grind going.',
 ];
 const tipBox = $('load-tip');
 let tipTimer = 0;
