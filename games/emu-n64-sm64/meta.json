@@ -1,0 +1,9 @@
+{
+ "id": "emu-n64-sm64",
+ "name": "Super Mario 64",
+ "system": "n64",
+ "rom": "n64/Super%20Mario%2064%20(USA).n64",
+ "romBytes": 8388608,
+ "romParts": 0,
+ "built": 1796749480435
+}

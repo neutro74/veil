@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<script>globalThis.__VEIL_WISP__="wss://homelab.tail40e4e3.ts.net/wisp/";</script>
+						<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="description" content="Roblox in the browser: play, chat, shop and dress up." />
+		<meta name="color-scheme" content="dark light" />
+		<title>Veilblox</title>
+		<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="css/vb.css" />
+		<script type="module" src="js/vb/main.js"></script>
+	</head>
+	<body>
+		<div class="shell">
+			<aside class="side" aria-label="Veilblox">
+				<div class="side-top">
+					<button id="veil-back" class="icon-btn" type="button" hidden aria-label="Back to Games" title="Back to Games">
+						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					</button>
+					<a id="brand" class="brand" href="#/home"><span class="brand-name">Veilblox</span></a>
+				</div>
+				<nav id="nav" class="nav"></nav>
+				<div class="side-foot">
+					<button class="nav-item" type="button" data-settings>
+						<svg class="i" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zm7.4-3.2-.1-1.3 2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.2-1.3L14.4 3h-4.8l-.4 2.4A7.6 7.6 0 0 0 7 6.7l-2.4-1-2 3.4 2 1.6-.1 1.3.1 1.3-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.2 1.3l.4 2.4h4.8l.4-2.4a7.6 7.6 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6z" /></svg>
+						<span class="nav-label">Settings</span>
+					</button>
+				</div>
+			</aside>
+
+			<div class="body">
+				<header class="top">
+					<button id="menu-btn" class="icon-btn menu-btn" type="button" aria-label="Menu">
+						<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+					</button>
+					<form id="topsearch" class="topsearch" role="search" autocomplete="off">
+						<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M10.5 18a7.5 7.5 0 1 1 5.3-2.2L21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+						<input id="topsearch-input" type="search" placeholder="Search experiences, people, items, or paste a link" aria-label="Search" />
+					</form>
+					<div class="top-actions">
+						<button id="robux-pill" class="robux-pill" type="button" hidden title="Robux">
+							<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.8 20 7.4v9.2l-8 4.6-8-4.6V7.4zM12 7.2l4 2.3v5l-4 2.3-4-2.3v-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+							<span id="robux-amount">—</span>
+						</button>
+						<button id="bell" class="icon-btn bell" type="button" hidden aria-label="Notifications" title="Notifications">
+							<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+							<i id="bell-dot" class="bell-dot" hidden></i>
+						</button>
+						<div id="account" class="account"></div>
+					</div>
+				</header>
+				<main id="main" class="main">
+					<div id="view" class="view">
+						<div id="boot" class="boot" aria-label="Loading">
+							<div class="boot-head"><div class="skeleton round"></div><div><div class="line"></div><div class="line short"></div></div></div>
+							<div class="boot-row"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+							<div class="boot-row"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+						</div>
+					</div>
+				</main>
+			</div>
+		</div>
+	</body>
+</html>

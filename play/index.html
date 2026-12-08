@@ -10,6 +10,7 @@
   html, body { margin: 0; height: 100%; background: #000; color: var(--text); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
   canvas { display: block; width: 100vw; height: 100vh; outline: none; }
   #gw { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
   #alt { display: none; margin: 16px 0 0 8px; background: rgba(255, 255, 255, 0.12); color: var(--text); }
   .failed #alt.can { display: inline-flex; }
   #loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); transition: opacity 0.7s var(--ease); z-index: 10; }
@@ -43,6 +44,7 @@
   #sound { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 8px); z-index: 5; padding: 8px 14px; border-radius: 99px; background: rgba(10, 10, 14, 0.75); backdrop-filter: blur(12px); font-size: 12.5px; opacity: 0; transition: opacity 0.4s var(--ease), transform 0.4s var(--ease); pointer-events: none; }
   #sound.shown { opacity: 1; transform: translate(-50%, 0); }
   svg { width: 15px; height: 15px; }
+  .framed #back, .framed #full { display: none; }
 </style>
 </head>
 <body>
@@ -75,27 +77,47 @@ const PACKS = `https://raw.githubusercontent.com/${repo}/${ref}/packs/`;
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
 
-// Art and name from the Games Shard.
+// Art and name from the Games Shard. Steam games pass the Pi's art folder; ports pass their own banner and
+// wordmark in public/covers/, and a port of a Steam game also passes the Pi's art for whatever it lacks.
 const name = q.get('name') || game;
 document.title = `${name} · Veil`;
 const art = q.get('art');
-if (art) {
+const artHero = art ? art + '/library_hero.jpg' : null;
+const artLogo = art ? art + '/logo.png' : null;
+const heroSrc = q.get('banner') || artHero;
+const logoSrc = q.get('logo') || artLogo;
+if (heroSrc) {
   // Requested with CORS, which the isolated page always accepts (the Pi sends Access-Control-Allow-Origin).
   const hero = new Image();
   hero.crossOrigin = 'anonymous';
   hero.onload = () => { $('art').style.backgroundImage = `url("${hero.src}")`; $('art').classList.add('shown'); };
-  hero.src = art + '/library_hero.jpg';
+  // A port's own banner that fails to load falls back to the Pi's, once.
+  hero.onerror = () => { if (artHero && hero.src !== artHero) hero.src = artHero; };
+  hero.src = heroSrc;
+}
+if (logoSrc) {
   const logo = $('logo');
   logo.crossOrigin = 'anonymous';
   logo.onload = () => (logo.hidden = false);
-  logo.onerror = () => { $('name').textContent = name; $('name').hidden = false; };
-  logo.src = art + '/logo.png';
+  logo.onerror = () => {
+    if (artLogo && logo.src !== artLogo) { logo.src = artLogo; return; }
+    $('name').textContent = name;
+    $('name').hidden = false;
+  };
+  logo.src = logoSrc;
 } else {
   $('name').textContent = name;
   $('name').hidden = false;
 }
 
-$('back').onclick = () => (history.length > 1 ? history.back() : window.close());
+// Inside Veil the player is a frame of the Games Shard: going back closes it there. On its own it's a tab.
+// Veil's own corner (Games, restart, full screen) stands in for these buttons when the player is framed.
+if (window.parent !== window) document.documentElement.classList.add('framed');
+function leave() {
+  if (window.parent !== window) return window.parent.postMessage({ veil: 'game-close' }, location.origin);
+  history.length > 1 ? history.back() : window.close();
+}
+$('back').onclick = leave;
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
 addEventListener('pointermove', (e) => $('bar').classList.toggle('near', e.clientY < 70));
 document.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!document.pointerLockElement));
@@ -253,28 +275,143 @@ function carrySockets(frame) {
 }
 const GW_ORIGIN_OF = (frame) => frame.src;
 
+// A self-hosted web port: Eaglercraft, Skate 3, an emulated classic. It runs in a same-origin frame so its own
+// WebSocket multiplayer, WebAssembly and workers are untouched. No proxy and no cross-origin isolation: the
+// games that need those run their own way, and the ones that don't would only be slowed down.
+async function frameGame(src) {
+  status('Starting ' + name);
+  const frame = document.createElement('iframe');
+  frame.id = 'game';
+  frame.allow = 'fullscreen; gamepad; autoplay; clipboard-read; clipboard-write; screen-wake-lock';
+  frame.setAttribute('allowfullscreen', '');
+  frame.src = new URL(src, document.baseURI).href;
+  canvas.replaceWith(frame);
+
+  // A chunked game reports its download as it goes; the frame's own splash covers the rest.
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const d = e.data;
+    if (d?.veil === 'game-progress' && d.total) {
+      $('track').classList.remove('waiting');
+      const pct = Math.max(1, Math.min(99, (d.done / d.total) * 100));
+      $('fill').style.width = pct + '%';
+      $('percent').textContent = Math.round(pct) + '%';
+      $('step').textContent = `Downloading ${name}`;
+    } else if (d?.veil === 'game-ready') {
+      $('step').textContent = `Starting ${name}`;
+    }
+  });
+
+  const unlockBar = () => {
+    try {
+      const d = frame.contentDocument;
+      if (!d || d.__veilLock) return;
+      d.__veilLock = true;
+      d.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!d.pointerLockElement));
+    } catch {}
+  };
+
+  frame.addEventListener('load', () => {
+    unlockBar();
+    setTimeout(() => { finish(); frame.focus(); }, 500);
+  });
+  // Same-origin, so the parent can keep watching for the frame's own navigation.
+  setInterval(unlockBar, 1000);
+
+  $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : frame.requestFullscreen().catch(() => {}));
+  $('sound').classList.remove('shown');
+  // A frame that never loads should not leave the loader spinning forever.
+  setTimeout(() => { if (!finished && !stopped) finish(); }, 20000);
+}
+
+// Roblox (Veilblox): Roblox's own engine, in the Veilblox player under this screen. The engine uses threads, so the
+// frame has to be cross-origin isolated too: its own service worker (games/roblox/player/sw.js) isolates it, and is
+// registered here first so even the frame's first response carries the headers. The player tells this page when
+// the experience is on screen and when the player leaves.
+async function roblox(placeId) {
+  const root = new URL('../games/roblox/player/', location.href);
+  try {
+    await navigator.serviceWorker.register(new URL('sw.js', root).href, { scope: root.pathname });
+    const reg = await navigator.serviceWorker.getRegistration(root.href);
+    const w = reg?.installing || reg?.waiting;
+    if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
+  } catch {
+    return fail('Roblox couldn’t start here.');
+  }
+  const p = new URLSearchParams({ placeId, veil: '1' });
+  for (const k of ['gameId', 'followUserId', 'accessCode', 'linkCode', 'perf']) if (q.get(k)) p.set(k, q.get(k));
+  status('Starting Roblox');
+  const frame = document.createElement('iframe');
+  frame.id = 'game';
+  frame.allow = 'fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map';
+  frame.setAttribute('allowfullscreen', '');
+  frame.src = new URL('?' + p, root).href;
+  canvas.replaceWith(frame);
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const d = e.data || {};
+    if (d.veil === 'game-status' && !finished) $('step').textContent = d.text;
+    else if (d.veil === 'game-progress' && d.total && !finished) {
+      $('track').classList.remove('waiting');
+      const pct = Math.max(1, Math.min(99, (d.done / d.total) * 100));
+      $('fill').style.width = pct + '%';
+      $('percent').textContent = Math.round(pct) + '%';
+      $('step').textContent = 'Downloading Roblox';
+    } else if (d.veil === 'game-ready') {
+      finish();
+      setTimeout(() => frame.focus(), 450);
+    } else if (d.veil === 'game-error') {
+      // The player shows its own error, with details to copy; reveal it.
+      finish();
+    } else if (d.veil === 'game-exit') {
+      $('back').click();
+    }
+  });
+  $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : frame.requestFullscreen().catch(() => {}));
+  setInterval(() => {
+    try {
+      const d = frame.contentDocument;
+      if (!d || d.__veilLock) return;
+      d.__veilLock = true;
+      d.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!d.pointerLockElement));
+    } catch {}
+  }, 1000);
+  // The engine is large; a first visit can take a while on a slow connection, but never forever.
+  setTimeout(() => { if (!finished && !stopped) finish(); }, 120000);
+}
+
 async function garrysWeb(root) {
   const page = root + 'web/index.html';
   $('alt').classList.add('can');
   $('alt').onclick = () => location.assign(page);
-  // Its service worker gives the frame cross-origin isolation; it must be in place before the frame loads, or the
-  // first (un-isolated) response couldn't sit inside this isolated page.
-  try {
-    await navigator.serviceWorker.register(root + 'cdn-sw.js', { scope: root });
-    const reg = await navigator.serviceWorker.getRegistration(root);
-    const w = reg?.installing || reg?.waiting;
-    if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
-  } catch {
-    return fail('Garry’s Web couldn’t start here.');
+  // A same-origin root can register its isolation worker before the frame loads. The public CDN root is
+  // cross-origin: its own web/index.html registers cdn-sw.js inside the frame, so the outer page must not.
+  const sameOrigin = new URL(root, location.href).origin === location.origin;
+  if (sameOrigin) {
+    try {
+      await navigator.serviceWorker.register(root + 'cdn-sw.js', { scope: root });
+      const reg = await navigator.serviceWorker.getRegistration(root);
+      const w = reg?.installing || reg?.waiting;
+      if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
+    } catch {
+      return fail('Garry’s Web couldn’t start here.');
+    }
   }
   // The engine's size, from the window: Garry's Web would take the screen's when the window nearly fills it, and some
   // browsers (Firefox's fingerprinting protection) report a made-up screen size, which stretched the picture.
   const dpr = Math.max(1, devicePixelRatio || 1);
   const k = Math.min(1, 1920 / (innerWidth * dpr), 1080 / (innerHeight * dpr));
   const res = `${Math.max(640, Math.round(innerWidth * dpr * k)) & ~1}x${Math.max(480, Math.round(innerHeight * dpr * k)) & ~1}`;
-  const p = new URLSearchParams({ edition: 'base', res });
+  const p = new URLSearchParams({ edition: q.get('edition') === 'extended' ? 'extended' : 'base', res });
   if (q.get('player')) p.set('name', q.get('player'));
   if (q.get('steam')) p.set('steamid', q.get('steam'));
+  // A cross-origin Garry's Web cannot be cross-origin isolated inside this page: with COEP the first
+  // response is blocked before its service worker exists, and without COEP the frame stays isolated
+  // from the engine. It has to be the tab's top-level document.
+  if (!sameOrigin) {
+    location.assign(page + '?' + p);
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.id = 'gw';
   frame.allow = 'fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; local-network-access; screen-wake-lock';
@@ -295,7 +432,7 @@ async function garrysWeb(root) {
     if (!d?.head || tamed === d) return;
     tamed = d;
     const st = d.createElement('style');
-    st.textContent = '.gw-overlay,.gw-toasts,.gw-overlay-badge,.gw-voicehud{display:none!important}';
+    st.textContent = '.gw-overlay,.gw-toasts,.gw-toast,.gw-picker,.gw-overlay-badge,.gw-voicehud,[data-tab="chat"],[data-tab="friends"],.dk-badge[data-badge="chat"],.dk-badge[data-badge="friends"]{display:none!important}';
     d.head.append(st);
     try { w.localStorage.setItem('garrys-wasm.overlay-hint', '1'); } catch {}
     w.addEventListener('keydown', (e) => {
@@ -304,9 +441,11 @@ async function garrysWeb(root) {
   };
   frame.addEventListener('load', tame);
   setInterval(tame, 300);
-  $('back').onclick = () => (history.length > 1 ? history.back() : window.close());
+  // A cross-origin frame keeps its own loading screen; the outer player cannot watch its DOM, so reveal it on load.
+  if (!sameOrigin) frame.addEventListener('load', () => setTimeout(finish, 1200));
+  $('back').onclick = leave;
   const started = Date.now();
-  const watch = setInterval(() => {
+  const watch = !sameOrigin ? null : setInterval(() => {
     let d;
     try {
       d = frame.contentDocument;
@@ -334,8 +473,8 @@ async function garrysWeb(root) {
     } else {
       const t = d.getElementById('status')?.textContent?.trim();
       if (t) $('step').textContent = t.replace(/\.\.\.$/, '');
-      // Back from a reload with the game resuming, its launcher never shows: the game is up once it is gone.
-      if (d.body.classList.contains('launcher-ready') && !d.getElementById('launcher') && Date.now() - started > 3000) {
+      // The launcher is up as soon as it marks itself ready; showing it is better than holding this overlay over it.
+      if (d.body.classList.contains('launcher-ready') && Date.now() - started > 3000) {
         clearInterval(watch);
         finish();
       }
@@ -344,11 +483,27 @@ async function garrysWeb(root) {
 }
 
 (async () => {
-  if (!(await isolate())) return fail('This browser would not let the game use threads here.');
-  if (q.get('gweb')) {
+  // Web ports are plain frames; they don't need the engines' cross-origin isolation.
+  const frameSrc = q.get('frame');
+  if (frameSrc) {
+    // Some WASM/Unity ports use threads; the play service worker is the isolation boundary they need.
+    if (q.get('coi') === '1' && !(await isolate())) return fail('This browser would not let the game use threads here.');
+    return frameGame(frameSrc);
+  }
+  if (q.get('roblox')) {
+    if (!/^\d{1,20}$/.test(q.get('roblox'))) return fail('That isn’t a Roblox experience.');
+    if (!(await isolate())) return fail('This browser would not let the game use threads here.');
     sessionStorage.removeItem('veil.play.isolation');
+    return roblox(q.get('roblox'));
+  }
+  // Garry's Web's local launcher is same-origin and shares COI with this page, so isolate the outer player
+  // first. A cross-origin launcher still has to be the top-level page (its first response has no CORP).
+  if (q.get('gweb')) {
+    const rootUrl = new URL(q.get('gweb'), location.href);
+    if (rootUrl.origin === location.origin && !(await isolate())) return fail('This browser would not let the game use threads here.');
     return garrysWeb(q.get('gweb'));
   }
+  if (!(await isolate())) return fail('This browser would not let the game use threads here.');
   sessionStorage.removeItem('veil.play.isolation');
   canvas.width = innerWidth * devicePixelRatio;
   canvas.height = innerHeight * devicePixelRatio;

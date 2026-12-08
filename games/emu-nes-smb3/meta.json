@@ -1,0 +1,9 @@
+{
+ "id": "emu-nes-smb3",
+ "name": "Super Mario Bros. 3",
+ "system": "nes",
+ "rom": "nes/Super%20Mario%20Bros.%203%20(USA).nes",
+ "romBytes": 393232,
+ "romParts": 0,
+ "built": 1796749480430
+}

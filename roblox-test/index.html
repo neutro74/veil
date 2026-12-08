@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roblox performance test · Veil</title>
+<style>
+  :root { color-scheme: dark; --bg:#09090b; --panel:#111113; --raise:#18181b; --text:#ececef; --muted:#a1a1aa; --faint:#63636b; --line:rgba(255,255,255,.08); --ok:#4ade80; --warn:#fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 "Geist Variable",ui-sans-serif,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  main { max-width:920px; margin:0 auto; padding:40px 22px 64px; }
+  h1 { font-size:26px; font-weight:600; letter-spacing:-.025em; margin:0 0 6px; }
+  .lede { color:var(--muted); margin:0 0 26px; max-width:620px; }
+  .grid { display:grid; grid-template-columns:1.1fr 1fr; gap:14px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  h2 { font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:.09em; color:var(--faint); margin:0 0 12px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:7px 16px; margin:0; font-size:13px; }
+  dt { color:var(--faint); }
+  dd { margin:0; color:var(--text); word-break:break-word; }
+  dd.ok::before, dd.bad::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; margin:0 8px 1px 0; background:var(--ok); }
+  dd.bad::before { background:var(--warn); }
+  label { display:block; margin:0 0 12px; color:var(--muted); font-size:12.5px; }
+  input, select { width:100%; margin-top:6px; padding:9px 11px; border-radius:9px; border:1px solid var(--line); background:var(--raise); color:var(--text); font:inherit; outline:none; transition:border-color .15s; }
+  input:focus, select:focus { border-color:rgba(255,255,255,.28); }
+  .row { display:flex; gap:8px; margin-top:16px; flex-wrap:wrap; }
+  button { border:1px solid var(--line); border-radius:10px; padding:9px 15px; font:inherit; font-weight:550; cursor:pointer; background:var(--raise); color:var(--text); transition:background .15s, transform .1s; }
+  button:hover { background:#222226; }
+  button:active { transform:scale(.98); }
+  button.primary { background:var(--text); color:var(--bg); border-color:transparent; }
+  button.primary:hover { background:#fff; }
+  .warn { margin-top:14px; padding:10px 12px; border-radius:10px; background:rgba(251,191,36,.08); color:var(--warn); font-size:12.5px; border:1px solid rgba(251,191,36,.18); }
+  .note { margin:14px 0 0; color:var(--faint); font-size:12px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Roblox performance test</h1>
+  <p class="lede">Roblox's own browser client draws on this device's GPU. This page shows what the browser offers, then opens a game with a frame-rate overlay. Sign in to Roblox once from the Roblox card first.</p>
+  <div class="grid">
+    <section>
+      <h2>This device</h2>
+      <dl id="device"></dl>
+    </section>
+    <section>
+      <h2>Test</h2>
+      <label>Experience (place ID)<input id="place" value="189707" inputmode="numeric"></label>
+      <label>Renderer<select id="renderer"><option value="auto">Automatic (WebGPU on a hardware GPU, else WebGL 2)</option><option value="webgpu">WebGPU</option><option value="webgl">WebGL 2</option></select></label>
+      <label>Performance<select id="performance"><option value="auto">Automatic (from cores and memory)</option><option value="low">Chromebook: lowest graphics, about 720p</option><option value="balanced">Balanced: no MSAA, up to 1080p</option><option value="high">Roblox's own quality</option></select></label>
+      <label>Game connection<select id="conn"><option value="auto">Automatic (direct, then through Veil)</option><option value="direct">Direct to Roblox</option><option value="wisp">Always through Veil</option></select></label>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="overlay" style="width:auto;margin:0"> FPS overlay and logging for games started in Veil (Games → Veilblox)</label>
+      <div class="row">
+        <button id="signin">Roblox sign-in</button>
+        <button class="primary" id="start">Play with overlay</button>
+      </div>
+      <div class="warn" id="warn" hidden></div>
+      <p class="note">Run each renderer for a couple of minutes in the same game; the overlay's samples are logged on the server when it records them.</p>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const rows = [];
+  const tier = () => { const c = navigator.hardwareConcurrency || 4, m = navigator.deviceMemory || 8; return c <= 2 || m <= 4 ? 'Chromebook (low)' : c <= 4 || m <= 8 ? 'balanced' : 'high'; };
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const webgl = gl ? String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'WebGL 2') : 'unavailable';
+  const info = {
+    'WebGPU': ['checking…', true],
+    'WebGL 2': [webgl, !!gl && !/swiftshader|llvmpipe|software/i.test(webgl)],
+    'Cores': [String(navigator.hardwareConcurrency || '?'), (navigator.hardwareConcurrency || 4) >= 4],
+    'Memory': [navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'not exposed', (navigator.deviceMemory || 8) >= 6],
+    'Profile': [tier(), true],
+    'Screen': [`${screen.width}×${screen.height} at ${devicePixelRatio}x`, true],
+    'Threads': [typeof SharedArrayBuffer === 'function' ? 'yes' : 'no', typeof SharedArrayBuffer === 'function'],
+    'WebTransport': [typeof WebTransport === 'function' ? 'yes' : 'no', typeof WebTransport === 'function'],
+    'Veil session': [(() => { try { return localStorage.getItem('shroud:auth') ? 'signed in' : 'none'; } catch { return 'none'; } })(), true],
+  };
+  info['Veil session'][1] = info['Veil session'][0] === 'signed in';
+  function draw() {
+    $('device').innerHTML = '';
+    for (const [k, [v, good]] of Object.entries(info)) {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v; dd.className = good ? 'ok' : 'bad';
+      $('device').append(dt, dd);
+    }
+    const w = [];
+    if (!info['Cores'][1] || !info['Memory'][1]) w.push('Below Roblox\'s stated floor (4 cores, 6 GB): the Chromebook profile keeps graphics at the lowest level and about 720p.');
+    if (!info['Veil session'][1]) w.push('Sign in to Veil on this address first; the relay needs your session.');
+    if (!info['WebGL 2'][1] && !/nvidia|amd|intel|apple|qualcomm|arm/i.test(info['WebGPU'][0])) w.push('Graphics acceleration looks off in this browser. Turn on “Use graphics acceleration when available” and restart it.');
+    $('warn').hidden = !w.length;
+    $('warn').textContent = w.join(' ');
+  }
+  draw();
+  (async () => {
+    try {
+      const a = navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!a) { info['WebGPU'] = ['no adapter', false]; return draw(); }
+      const i = a.info || {};
+      const name = [i.vendor, i.architecture, i.description].filter(Boolean).join(' / ') || 'adapter';
+      const soft = i.isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|software/i.test(name);
+      const tc = a.features.has('texture-compression-bc') ? 'BC' : a.features.has('texture-compression-etc2') ? 'ETC2' : 'no texture compression';
+      info['WebGPU'] = [`${name}${soft ? ' (software, not used)' : ''}, ${tc}`, !soft && tc !== 'no texture compression'];
+    } catch (e) { info['WebGPU'] = ['error: ' + e.message, false]; }
+    draw();
+  })();
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('webblox:settings') || '{}'); } catch {}
+  if (saved.renderer) $('renderer').value = saved.renderer;
+  if (saved.performance) $('performance').value = saved.performance;
+  if (saved.gameConnection) $('conn').value = saved.gameConnection;
+  function save() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem('webblox:settings') || '{}'); } catch {}
+    let key = '';
+    try { key = localStorage.getItem('shroud:auth') || ''; } catch {}
+    s.renderer = $('renderer').value;
+    s.performance = $('performance').value;
+    s.gameConnection = $('conn').value;
+    delete s.wispUrl; // Veilblox uses Veil's own relay and session
+    localStorage.setItem('webblox:settings', JSON.stringify(s));
+  }
+  for (const id of ['renderer', 'performance', 'conn']) $(id).addEventListener('change', save);
+  $('signin').onclick = () => { save(); window.open('../games/roblox/', '_blank', 'noopener'); };
+  $('start').onclick = () => {
+    save();
+    const place = ($('place').value || '').trim();
+    if (!/^[0-9]{3,20}$/.test(place)) { $('place').focus(); return; }
+    window.open(`../games/roblox/player/?placeId=${encodeURIComponent(place)}&perf=1`, '_blank', 'noopener');
+  };
+  $('overlay').checked = localStorage.getItem('veilblox:perf') === '1';
+  $('overlay').onchange = () => localStorage.setItem('veilblox:perf', $('overlay').checked ? '1' : '0');
+  save();
+</script>
+</body>
+</html>

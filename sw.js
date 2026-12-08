@@ -17,23 +17,45 @@ function load(...files) {
   }
   return true;
 }
-const hasUV = load('a/24c817c4fe.js', 'a/ce94e9ae97.js', 'a/bdaf47b5db.js');
+const hasUV = load('a/24c817c4fe.js', 'a/0eab994366.js', 'a/bdaf47b5db.js');
 const hasScramjet = load('a/8053097259.js');
 
 // Ultraviolet starts its bare-mux client on construction, so it waits until a UV page is opened.
 let uv = null;
 const uvPrefix = hasUV ? new URL(self.__uv$config.prefix, location.origin).href : null;
 
-// On cdn.staticdelivr.com/gh/<user>/<repo>/<ref>/, images and wasm come straight from GitHub instead.
+// On cdn.staticdelivr.com/gh/<user>/<repo>/<ref>/, StaticDelivr will not serve binary files itself: it answers
+// with a 301 it never completes. Images and wasm come straight from GitHub instead, and so does every game file
+// that is not text (the engines' data, ROMs, wasm parts). GitHub's 100 MiB per-file limit is why the big ones are
+// split into parts by the vendor scripts.
 const SCOPE = new URL('./', location.href).pathname;
-const RAW = (() => {
-  const m = location.pathname.match(/^\/gh\/([^/]+)\/([^/]+)\/([^/]+)\//);
-  return location.hostname === 'cdn.staticdelivr.com' && m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/` : null;
-})();
+const GH = /^\/gh\/([^/]+)\/([^/]+)\/([^/]+)\//.exec(location.pathname);
+const RAW = location.hostname === 'cdn.staticdelivr.com' && GH ? `https://raw.githubusercontent.com/${GH[1]}/${GH[2]}/${GH[3]}/` : null;
 const BINARY = { png: 'image/png', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', ico: 'image/x-icon', wasm: 'application/wasm' };
+
+function rawFor(href) {
+  if (!RAW) return null;
+  const u = new URL(href, location.href);
+  if (u.origin !== location.origin) return null;
+  return RAW + u.pathname.slice(SCOPE.length) + u.search;
+}
 
 async function fromGitHub(path, type) {
   const r = await fetch(RAW + path, { credentials: 'omit' });
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
+}
+
+// Ask StaticDelivr first (text files are correct there and come back with the right type); a 301 is its way of
+// saying "binary", so fetch that file from GitHub. The response body is passed through, so ranges still work.
+async function fetchWithRaw(request) {
+  const res = await fetch(request);
+  if (!RAW || res.status !== 301) return res;
+  const url = rawFor(request.url);
+  if (!url) return res;
+  const r = await fetch(url, { headers: request.headers, credentials: 'omit', redirect: 'follow' });
+  if (!r.ok) return r;
+  const path = new URL(request.url).pathname;
+  const type = /\.wasm(\.|$)/i.test(path) ? 'application/wasm' : r.headers.get('content-type') || 'application/octet-stream';
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
 }
 
@@ -77,25 +99,40 @@ self.addEventListener('message', (event) => {
   if (event.data === 'shroud:sw-status') event.source?.postMessage({ shroudSw: { failures, hasUV, hasScramjet } });
 });
 
+// The engines drop a site's COOP and COEP but not the newer Document-Isolation-Policy. Left in, it puts a
+// proxied frame in an agent cluster of its own, cut off from Veil's page and the site's other frames, so the
+// engine's client cannot start there (spawn.co's game frame sends it). The site goes without isolation.
+function unisolate(r) {
+  if (!r || !r.headers.has('document-isolation-policy')) return r;
+  const headers = new Headers(r.headers);
+  headers.delete('document-isolation-policy');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers });
+}
+
 self.addEventListener('fetch', (event) => {
   if (hasScramjet && $scramjetController.shouldRoute(event)) {
-    event.respondWith($scramjetController.route(event));
+    event.respondWith($scramjetController.route(event).then(unisolate));
     return;
   }
   if (uvPrefix && event.request.url.startsWith(uvPrefix)) {
     uv ??= new UVServiceWorker();
-    event.respondWith(uv.fetch(event));
+    event.respondWith(uv.fetch(event).then(unisolate));
     return;
   }
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== location.origin || !url.pathname.startsWith(SCOPE)) return;
   const type = RAW && BINARY[url.pathname.split('.').pop().toLowerCase()];
-  const produce = type ? () => fromGitHub(url.pathname.slice(SCOPE.length), type) : () => fetch(event.request);
+  // Games are self-hosted under games/ (and the emulators' files under emulatorjs/); their data, ROMs and wasm
+  // parts are binary, so they go through fetchWithRaw. The play/ player has its own worker, but this one may be
+  // in control on a first visit or in an older copy.
+  const game = url.pathname.startsWith(SCOPE + 'games/') || url.pathname.startsWith(SCOPE + 'emulatorjs/') || url.pathname.startsWith(SCOPE + 'play/');
+  const produce = type ? () => fromGitHub(url.pathname.slice(SCOPE.length), type) : () => fetchWithRaw(event.request);
   if (url.pathname.startsWith(VM) && (event.request.mode === 'navigate' || DOCUMENT.has(event.request.destination))) {
     event.respondWith((IMMUTABLE.some((p) => url.pathname.startsWith(p)) ? cacheFirst(event.request, produce) : produce()).then(isolate));
     return;
   }
   if (IMMUTABLE.some((p) => url.pathname.startsWith(p))) event.respondWith(cacheFirst(event.request, produce));
+  else if (game) event.respondWith(produce());
   else if (type) event.respondWith(produce());
 });

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minecraft 1.6.4 Magic</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0c10; color: #e9e9f1; font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #w { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+  #n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  #t { width: min(320px, 70vw); height: 4px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
+  #b { display: block; width: 0; height: 100%; border-radius: inherit; background: #e9e9f1; transition: width .2s ease; }
+  #p { color: #9c9eb0; font-variant-numeric: tabular-nums; }
+  #e { display: none; max-width: 520px; color: #ffb4a8; line-height: 1.5; }
+  .failed #t, .failed #p { display: none; }
+  .failed #e { display: block; }
+</style>
+</head>
+<body>
+<div id="w">
+  <div id="n">Minecraft 1.6.4 Magic</div>
+  <div id="t"><i id="b"></i></div>
+  <div id="p">0%</div>
+  <div id="e"></div>
+</div>
+<script>
+(() => {
+  const NAME = "Minecraft 1.6.4 Magic";
+  const PARTS = 6;
+  const TOTAL = 44971701;
+  const $ = (id) => document.getElementById(id);
+  const post = (m) => { try { if (parent !== window) parent.postMessage(m, '*'); } catch {} };
+  let done = 0;
+  const fail = (e) => { document.body.classList.add('failed'); $('e').textContent = e.message || String(e); };
+  (async () => {
+    const chunks = [];
+    for (let i = 0; i < PARTS; i++) {
+      const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: 'force-cache' });
+      if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
+      const b = await r.blob();
+      done += b.size;
+      chunks.push(b);
+      const pct = Math.min(99, Math.floor((done / TOTAL) * 100));
+      $('b').style.width = pct + '%';
+      $('p').textContent = pct + '%';
+      post({ veil: 'game-progress', done, total: TOTAL });
+    }
+    post({ veil: 'game-ready' });
+    $('b').style.width = '100%';
+    $('p').textContent = '100%';
+    location.replace(URL.createObjectURL(new Blob(chunks, { type: 'text/html' })));
+  })().catch(fail);
+})();
+</script>
+</body>
+</html>

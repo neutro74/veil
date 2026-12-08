@@ -1,0 +1,9 @@
+{
+ "id": "emu-snes-metroid",
+ "name": "Super Metroid",
+ "system": "snes",
+ "rom": "snes/Super%20Metroid%20(Japan,%20USA)%20(En,Ja).sfc",
+ "romBytes": 3145728,
+ "romParts": 0,
+ "built": 1796749480434
+}

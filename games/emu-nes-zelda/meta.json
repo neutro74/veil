@@ -1,0 +1,9 @@
+{
+ "id": "emu-nes-zelda",
+ "name": "The Legend of Zelda",
+ "system": "nes",
+ "rom": "nes/Legend%20of%20Zelda,%20The%20(USA).nes",
+ "romBytes": 131088,
+ "romParts": 0,
+ "built": 1796749480432
+}

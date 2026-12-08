@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+	<!-- Veilblox: a tile, turned like a Roblox block, with Veil's ghost eyes cut out of it. -->
+	<defs>
+		<linearGradient id="vb-g" x1="0" y1="0" x2="0" y2="1">
+			<stop offset="0" stop-color="#ffffff" />
+			<stop offset="1" stop-color="#c9cbd6" />
+		</linearGradient>
+		<mask id="vb-m">
+			<rect width="32" height="32" fill="#fff" />
+			<path d="M11.1 15.6a2 2.6 0 1 0 4 0a2 2.6 0 1 0 -4 0zM16.9 15.6a2 2.6 0 1 0 4 0a2 2.6 0 1 0 -4 0z" fill="#000" transform="rotate(-14 16 16)" />
+		</mask>
+	</defs>
+	<g id="mark">
+		<rect x="5.5" y="5.5" width="21" height="21" rx="5.2" transform="rotate(14 16 16)" fill="url(#vb-g)" mask="url(#vb-m)" />
+	</g>
+</svg>

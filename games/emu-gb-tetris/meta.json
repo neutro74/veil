@@ -1,0 +1,9 @@
+{
+ "id": "emu-gb-tetris",
+ "name": "Tetris",
+ "system": "gb",
+ "rom": "gb/Tetris%20(World)%20(Rev%20A).gb",
+ "romBytes": 32768,
+ "romParts": 0,
+ "built": 1796749480505
+}

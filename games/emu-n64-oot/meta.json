@@ -1,0 +1,9 @@
+{
+ "id": "emu-n64-oot",
+ "name": "Ocarina of Time",
+ "system": "n64",
+ "rom": "n64/Legend%20of%20Zelda,%20The%20-%20Ocarina%20of%20Time%20(USA)%20(Rev%20B).n64",
+ "romBytes": 33554432,
+ "romParts": 4,
+ "built": 1796749480504
+}

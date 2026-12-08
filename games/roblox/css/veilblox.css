@@ -1,0 +1,615 @@
+/* Veilblox: Veil's look over the launcher's own stylesheet (app.css). The tokens are Veil's (src/app.css in Veil);
+   app.css's names are mapped onto them, so when this page is inside Veil and veil-theme.js copies Veil's live
+   theme onto <html>, every colour here follows it, light themes included. */
+@font-face {
+	font-family: "Geist Variable";
+	src: url("../fonts/geist.woff2") format("woff2-variations");
+	font-weight: 100 900;
+	font-display: swap;
+}
+@font-face {
+	font-family: "Geist Mono Variable";
+	src: url("../fonts/geist-mono.woff2") format("woff2-variations");
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+:root {
+	color-scheme: dark;
+	--bg: #0c0d12;
+	--bg2: #13141c;
+	--surface: #15161e;
+	--surface2: #1c1d27;
+	--raised: #242533;
+	--line: rgba(225, 228, 255, 0.075);
+	--text: #e9e9f1;
+	--muted: #9c9eb0;
+	--faint: #62647a;
+	--accent: #a9b2ff;
+	--onAccent: #0c0d14;
+	--radius: 14px;
+	--r-sm: calc(var(--radius) * 0.55);
+	--r-md: calc(var(--radius) * 0.75);
+	--font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+	--mono: "Geist Mono Variable", ui-monospace, monospace;
+	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--glide: cubic-bezier(0.32, 0.72, 0, 1);
+	--t-fast: 140ms;
+	--t: 240ms;
+	--t-slow: 420ms;
+	--hover: rgba(255, 255, 255, 0.055);
+	--shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.3);
+	--bad: #f87171;
+	--ok: #4ade80;
+	/* app.css's names */
+	--surface-2: var(--surface2);
+	--danger: var(--bad);
+	--accent-hover: color-mix(in oklab, var(--accent) 85%, var(--text));
+	--accent-text: var(--onAccent);
+}
+:root[data-scheme="light"] {
+	color-scheme: light;
+}
+:root[data-font="system"] {
+	--font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+html.embed,
+html.embed body {
+	background: transparent;
+}
+body {
+	font: 13.5px/1.5 var(--font);
+	-webkit-font-smoothing: antialiased;
+	letter-spacing: -0.003em;
+}
+::selection {
+	background: color-mix(in oklab, var(--accent) 35%, transparent);
+}
+a {
+	color: var(--text);
+	text-underline-offset: 2px;
+	text-decoration-color: color-mix(in oklab, var(--text) 35%, transparent);
+}
+code,
+.code,
+#pw-code,
+.field textarea {
+	font-family: var(--mono);
+}
+* {
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in oklab, var(--text) 16%, transparent) transparent;
+}
+
+/* ---- controls ---- */
+.btn {
+	min-height: 34px;
+	padding: 0 14px;
+	gap: 7px;
+	border-radius: var(--r-md);
+	background: var(--surface2);
+	font-weight: 550;
+	font-size: 13px;
+	transition:
+		background var(--t-fast) var(--ease),
+		transform var(--t-fast) var(--ease),
+		color var(--t-fast) var(--ease);
+}
+.btn:hover {
+	background: var(--raised);
+}
+.btn:active {
+	transform: scale(0.97);
+}
+.btn.primary {
+	background: var(--text);
+	color: var(--bg);
+}
+.btn.primary:hover {
+	background: color-mix(in oklab, var(--text) 86%, var(--accent));
+}
+.btn.small {
+	min-height: 28px;
+	padding: 0 11px;
+	font-size: 12.5px;
+	border-radius: var(--r-sm);
+}
+.btn.big {
+	min-height: 42px;
+	padding: 0 26px;
+	font-size: 14px;
+	border-radius: 99px;
+}
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.card:focus-visible,
+.link-btn:focus-visible,
+.tab:focus-visible,
+.chip:focus-visible {
+	outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
+	outline-offset: 2px;
+}
+.icon-btn {
+	width: 34px;
+	height: 34px;
+	border-radius: var(--r-md);
+	transition:
+		background var(--t-fast) var(--ease),
+		color var(--t-fast) var(--ease);
+}
+.icon-btn:hover {
+	background: var(--hover);
+}
+.link-btn {
+	font-size: 12.5px;
+	font-weight: 500;
+	transition: color var(--t-fast) var(--ease);
+}
+
+/* ---- top bar ---- */
+.topbar {
+	height: 56px;
+	padding: 0 20px;
+	border-bottom: 0;
+	background: color-mix(in srgb, var(--bg) 72%, transparent);
+	backdrop-filter: blur(18px) saturate(1.3);
+}
+html.embed .topbar {
+	background: color-mix(in srgb, var(--bg) 78%, transparent);
+}
+.back-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 30px;
+	margin-right: 6px;
+	padding: 0 12px 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 99px;
+	background: var(--surface);
+	color: var(--muted);
+	font: 500 12.5px/1 var(--font);
+	cursor: pointer;
+	transition:
+		color var(--t-fast) var(--ease),
+		background var(--t-fast) var(--ease);
+}
+.back-btn:hover {
+	color: var(--text);
+	background: var(--surface2);
+}
+.topbar > .back-btn:not([hidden]) + .brand {
+	margin-right: auto;
+}
+.brand {
+	gap: 10px;
+	font-weight: 650;
+	font-size: 15px;
+	letter-spacing: -0.02em;
+}
+.brand svg {
+	width: 22px;
+	height: 22px;
+}
+.user-chip {
+	padding: 3px 12px 3px 3px;
+	background: var(--surface);
+	font-weight: 550;
+	font-size: 12.5px;
+	transition: background var(--t-fast) var(--ease);
+}
+button.user-chip:hover {
+	border-color: var(--line);
+	background: var(--surface2);
+}
+.user-chip img {
+	width: 26px;
+	height: 26px;
+}
+
+/* ---- home ---- */
+.page {
+	width: min(1180px, 100%);
+	padding: 0 28px 56px;
+}
+.hero {
+	padding: 56px 0 18px;
+	text-align: left;
+}
+.hero h1 {
+	margin: 0 0 6px;
+	font-size: clamp(28px, 4.4vw, 40px);
+	font-weight: 650;
+	letter-spacing: -0.035em;
+}
+.lede {
+	margin: 0 0 24px;
+	max-width: 520px;
+	color: var(--muted);
+	font-size: 14px;
+}
+.search {
+	max-width: 620px;
+	margin: 0;
+	padding: 5px 5px 5px 14px;
+	border-radius: 99px;
+	background: var(--surface);
+	box-shadow: none;
+	transition:
+		border-color var(--t-fast) var(--ease),
+		box-shadow var(--t-fast) var(--ease);
+}
+.search:focus-within {
+	border-color: color-mix(in oklab, var(--accent) 45%, var(--line));
+	box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 12%, transparent);
+}
+.search input {
+	height: 36px;
+	font-size: 14px;
+}
+.search input::placeholder {
+	color: var(--faint);
+}
+.search .btn {
+	border-radius: 99px;
+}
+.notice {
+	max-width: 620px;
+	margin: 14px 0 0;
+	border-radius: var(--r-md);
+	border: 1px solid var(--line);
+	background: var(--surface);
+	font-size: 13px;
+	animation: vb-in var(--t-slow) var(--glide) both;
+}
+.section {
+	margin-top: 36px;
+}
+.section-head {
+	margin-bottom: 14px;
+}
+.section-head h2 {
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+.section-head .count {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--faint);
+}
+.grid {
+	grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+	gap: 18px 14px;
+}
+
+/* Cards: art first, like Veil's Games library. */
+.card {
+	border: 0;
+	border-radius: 0;
+	background: none;
+	overflow: visible;
+	animation: vb-in var(--t-slow) var(--glide) both;
+	transition: none;
+}
+.card:hover {
+	transform: none;
+	box-shadow: none;
+}
+.card-icon {
+	position: relative;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--surface);
+	box-shadow: 0 0 0 1px var(--line) inset;
+	transition:
+		transform var(--t) var(--glide),
+		box-shadow var(--t) var(--ease);
+}
+.card-icon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: 0 0 0 1px var(--line) inset;
+	pointer-events: none;
+}
+.card:hover .card-icon {
+	transform: translateY(-3px) scale(1.015);
+	box-shadow: var(--shadow);
+}
+.card-icon img {
+	transition: transform var(--t-slow) var(--glide);
+}
+.card:hover .card-icon img {
+	transform: scale(1.04);
+}
+.card-body {
+	gap: 2px;
+	padding: 9px 2px 0;
+}
+.card-title {
+	font-weight: 550;
+	font-size: 13px;
+}
+.card-meta {
+	color: var(--faint);
+	font-size: 11.5px;
+}
+.card.skeleton .card-icon,
+.card.skeleton .line {
+	background: linear-gradient(110deg, var(--surface) 30%, var(--surface2) 50%, var(--surface) 70%);
+	background-size: 250% 100%;
+}
+.empty {
+	color: var(--faint);
+	font-size: 13px;
+}
+.footer {
+	width: min(1180px, 100%);
+	padding: 22px 28px 30px;
+	color: var(--faint);
+	font-size: 11.5px;
+}
+
+/* ---- chips ---- */
+.chip {
+	padding: 6px 13px;
+	background: transparent;
+	color: var(--muted);
+	font: 500 12.5px/1.2 var(--font);
+	transition:
+		color var(--t-fast) var(--ease),
+		background var(--t-fast) var(--ease),
+		border-color var(--t-fast) var(--ease);
+}
+.chip:hover {
+	border-color: var(--line);
+	background: var(--hover);
+	color: var(--text);
+}
+.chip[aria-selected="true"] {
+	border-color: transparent;
+	background: var(--text);
+	color: var(--bg);
+}
+
+/* ---- friends ---- */
+.friends-row {
+	gap: 10px;
+	padding: 2px 2px 10px;
+}
+.friend {
+	width: 104px;
+	padding: 12px 8px 10px;
+	border-color: transparent;
+	background: transparent;
+	border-radius: var(--radius);
+	transition: background var(--t-fast) var(--ease);
+	animation: vb-in var(--t-slow) var(--glide) both;
+}
+.friend:hover {
+	background: var(--surface);
+}
+.friend-pic img {
+	background: var(--surface2);
+}
+.presence-dot {
+	border-color: var(--bg);
+	width: 14px;
+	height: 14px;
+	background: var(--faint);
+}
+.presence-dot[data-kind="online"] {
+	background: #60a5fa;
+}
+.presence-dot[data-kind="game"] {
+	background: var(--ok);
+}
+.friend-name {
+	font-size: 12.5px;
+	font-weight: 550;
+}
+.friend-status {
+	font-size: 11px;
+	color: var(--faint);
+}
+.friend[data-kind="game"] .friend-status {
+	color: color-mix(in oklab, var(--ok) 80%, var(--text));
+}
+.badge {
+	background: var(--accent);
+	color: var(--onAccent);
+	font-size: 11px;
+}
+
+/* ---- dialogs ---- */
+.sheet {
+	padding: 24px;
+	border-radius: calc(var(--radius) * 1.3);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+.sheet[open] {
+	animation: vb-pop var(--t-slow) var(--glide) both;
+}
+.sheet::backdrop {
+	background: rgba(6, 6, 10, 0.55);
+	backdrop-filter: blur(6px);
+}
+.sheet h2 {
+	font-size: 17px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+.sheet-lede {
+	margin: 2px 0 0;
+	font-size: 12.5px;
+}
+.sheet-sub,
+.servers h3,
+.settings-section h3 {
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--faint);
+}
+.details-icon {
+	width: 88px;
+	height: 88px;
+	border-radius: var(--radius);
+}
+.details-head h2 {
+	font-size: 19px;
+}
+.details-description {
+	font-size: 13px;
+	line-height: 1.6;
+}
+.servers-list li {
+	border-radius: var(--r-md);
+	background: var(--bg);
+	font-size: 12.5px;
+}
+.field > span {
+	font-weight: 500;
+	font-size: 12.5px;
+	color: var(--muted);
+}
+.field input,
+.field select,
+.field textarea,
+.code-step select,
+.add-friend input,
+.address input {
+	border-radius: var(--r-md);
+	background: var(--bg);
+	font-size: 13px;
+	transition:
+		border-color var(--t-fast) var(--ease),
+		box-shadow var(--t-fast) var(--ease);
+}
+.field input:focus,
+.field select:focus,
+.field textarea:focus,
+.code-step select:focus,
+.add-friend input:focus,
+.address input:focus {
+	outline: none;
+	border-color: color-mix(in oklab, var(--accent) 50%, var(--line));
+	box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent);
+}
+.tabs {
+	gap: 2px;
+	padding: 3px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--bg);
+}
+.tab {
+	min-height: 30px;
+	border-radius: calc(var(--r-md) - 3px);
+	font-size: 12.5px;
+	font-weight: 550;
+	transition:
+		color var(--t-fast) var(--ease),
+		background var(--t-fast) var(--ease);
+}
+.tab:hover {
+	color: var(--text);
+}
+.tab[aria-selected="true"] {
+	background: var(--surface2);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.tab-panel {
+	animation: vb-in var(--t) var(--glide) both;
+}
+.quick-code {
+	border-radius: var(--radius);
+	background: var(--bg);
+}
+.note,
+.warning,
+.code-step {
+	border-radius: var(--r-md);
+	border: 1px solid var(--line);
+	background: var(--bg);
+	font-size: 12.5px;
+}
+.warning {
+	border-color: color-mix(in oklab, #fbbf24 25%, transparent);
+	background: color-mix(in oklab, #fbbf24 7%, transparent);
+	color: color-mix(in oklab, #fbbf24 75%, var(--text));
+}
+.steps,
+.status-line {
+	font-size: 13px;
+}
+details.small summary {
+	color: var(--muted);
+}
+.segmented {
+	border-radius: var(--r-md);
+	background: var(--bg);
+}
+.seg {
+	font: 550 12.5px/1.2 var(--font);
+	border-radius: calc(var(--r-md) - 3px);
+}
+.seg[aria-pressed="true"] {
+	background: var(--surface2);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.item {
+	border-radius: var(--r-md);
+	background: var(--bg);
+	border-width: 1px;
+	transition: border-color var(--t-fast) var(--ease);
+}
+.item[aria-pressed="true"] {
+	border-color: color-mix(in oklab, var(--accent) 60%, transparent);
+	background: color-mix(in oklab, var(--accent) 8%, var(--bg));
+}
+.avatar-picture {
+	background: radial-gradient(120% 90% at 50% 20%, var(--surface2), var(--bg));
+}
+
+/* ---- sign-in browser ---- */
+.browser-bar {
+	background: var(--bg2, var(--surface));
+}
+.session-chip {
+	background: color-mix(in oklab, var(--accent) 14%, transparent);
+}
+
+@keyframes vb-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+@keyframes vb-pop {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.985);
+	}
+}
+:root[data-motion="none"] *,
+:root[data-motion="none"] *::before,
+:root[data-motion="none"] *::after {
+	animation: none !important;
+	transition: none !important;
+}
+@media (max-width: 560px) {
+	.page {
+		padding: 0 16px 40px;
+	}
+	.topbar {
+		padding: 0 12px;
+	}
+	.hero {
+		padding-top: 32px;
+	}
+}

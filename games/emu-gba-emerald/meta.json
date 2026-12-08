@@ -1,0 +1,9 @@
+{
+ "id": "emu-gba-emerald",
+ "name": "Pokémon Emerald",
+ "system": "gba",
+ "rom": "gba/Pokemon%20-%20Emerald%20Version%20(USA,%20Europe).gba",
+ "romBytes": 16777216,
+ "romParts": 0,
+ "built": 1796749480506
+}
