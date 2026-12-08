@@ -335,15 +335,33 @@ async function installSkate() {
   // The engine wasm is 59 MiB, above a typical CDN's per-file cap. Split it and let a scoped service worker
   // answer the engine's request for pkg/skate3rust_bg.wasm by assembling the parts.
   let parts = 0;
-  if (existsSync(wasm) && statSync(wasm).size > 20 * 1024 * 1024) {
+  if (!existsSync(wasm)) {
+    // An earlier run already split it; keep a rebuild's worker in step with the parts that are there.
+    while (existsSync(join(dir, 'pkg', `wasm.part-${String(parts).padStart(3, '0')}`))) parts++;
+  } else if (statSync(wasm).size > 20 * 1024 * 1024) {
     const buf = readFileSync(wasm);
     for (let i = 0; i < buf.length; i += PART) {
       writeFileSync(join(dir, 'pkg', `wasm.part-${String(parts).padStart(3, '0')}`), buf.subarray(i, i + PART));
       parts++;
     }
     rmSync(wasm, { force: true });
-    rmSync(join(dir, 'pkg', 'wasm-sw.js'), { force: true });
+  }
+  if (parts) {
     writeFileSync(join(dir, 'wasm-sw.js'), `const PARTS = ${parts};
+// StaticDelivr will not serve binary files itself (it 301s them without a Location); on a published copy the
+// wasm parts come from raw.githubusercontent.com instead.
+const GH = /^\\/gh\\/([^/]+)\\/([^/]+)\\/([^/]+)\\//.exec(location.pathname);
+const ROOT = GH ? '/gh/' + GH[1] + '/' + GH[2] + '/' + GH[3] + '/' : null;
+const RAW = location.hostname === 'cdn.staticdelivr.com' && ROOT ? 'https://raw.githubusercontent.com/' + GH[1] + '/' + GH[2] + '/' + GH[3] + '/' : null;
+async function part(i) {
+  const url = new URL('pkg/wasm.part-' + String(i).padStart(3, '0'), location.href);
+  let r = await fetch(url, { cache: 'force-cache' });
+  if (RAW && r.status === 301) {
+    const u = new URL(url);
+    r = await fetch(RAW + u.pathname.slice(ROOT.length) + u.search, { credentials: 'omit' });
+  }
+  return r;
+}
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
@@ -352,7 +370,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const chunks = [];
     for (let i = 0; i < PARTS; i++) {
-      const r = await fetch('pkg/wasm.part-' + String(i).padStart(3, '0'), { cache: 'force-cache' });
+      const r = await part(i);
       if (!r.ok) return new Response('wasm part ' + i + ': HTTP ' + r.status, { status: 502 });
       chunks.push(await r.blob());
     }

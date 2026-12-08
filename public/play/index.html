@@ -78,24 +78,32 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
 
 // Art and name from the Games Shard. Steam games pass the Pi's art folder; ports pass their own banner and
-// wordmark in public/covers/.
+// wordmark in public/covers/, and a port of a Steam game also passes the Pi's art for whatever it lacks.
 const name = q.get('name') || game;
 document.title = `${name} · Veil`;
 const art = q.get('art');
-const heroSrc = q.get('banner') || (art ? art + '/library_hero.jpg' : null);
-const logoSrc = q.get('logo') || (art ? art + '/logo.png' : null);
+const artHero = art ? art + '/library_hero.jpg' : null;
+const artLogo = art ? art + '/logo.png' : null;
+const heroSrc = q.get('banner') || artHero;
+const logoSrc = q.get('logo') || artLogo;
 if (heroSrc) {
   // Requested with CORS, which the isolated page always accepts (the Pi sends Access-Control-Allow-Origin).
   const hero = new Image();
   hero.crossOrigin = 'anonymous';
   hero.onload = () => { $('art').style.backgroundImage = `url("${hero.src}")`; $('art').classList.add('shown'); };
+  // A port's own banner that fails to load falls back to the Pi's, once.
+  hero.onerror = () => { if (artHero && hero.src !== artHero) hero.src = artHero; };
   hero.src = heroSrc;
 }
 if (logoSrc) {
   const logo = $('logo');
   logo.crossOrigin = 'anonymous';
   logo.onload = () => (logo.hidden = false);
-  logo.onerror = () => { $('name').textContent = name; $('name').hidden = false; };
+  logo.onerror = () => {
+    if (artLogo && logo.src !== artLogo) { logo.src = artLogo; return; }
+    $('name').textContent = name;
+    $('name').hidden = false;
+  };
   logo.src = logoSrc;
 } else {
   $('name').textContent = name;

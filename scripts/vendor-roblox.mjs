@@ -23,6 +23,35 @@ if (process.env.GAMES_SKIP && !force) {
 }
 const built = join(TARGET, 'player', 'engine.json');
 const patchFile = join(ROOT, 'scripts', 'roblox', 'veil.patch');
+
+// The built tree is reused across checkouts, but the page's relay and the perf overlay come from this
+// build, not from the engine: write them on every run, including an "up to date" one.
+const WISP = (process.env.VITE_WISP || '').trim();
+function postBuild() {
+  const perf = join(ROOT, 'scripts', 'roblox-perf.js');
+  if (existsSync(perf) && existsSync(join(TARGET, 'player'))) {
+    copyFileSync(perf, join(TARGET, 'player', 'perf.js'));
+    const idx = join(TARGET, 'player', 'index.html');
+    let html = readFileSync(idx, 'utf8');
+    if (!html.includes('perf.js')) {
+      html = html.replace('</body>', '<script src="perf.js"></script>\n</body>');
+      writeFileSync(idx, html);
+    }
+  }
+  // A published copy is served from the CDN, not from the relay's host; tell the player where Veil's
+  // relay is so sign-in, the network worker and the HTTPS carry path use it instead of the CDN.
+  const tag = WISP ? `<script>globalThis.__VEIL_WISP__=${JSON.stringify(WISP)};</script>` : '';
+  for (const f of ['index.html', 'browser.html', 'player/index.html']) {
+    const p = join(TARGET, f);
+    if (!existsSync(p)) continue;
+    let html = readFileSync(p, 'utf8');
+    html = html.replace(/<script>globalThis\.__VEIL_WISP__=[^<]*<\/script>\n?/g, '');
+    if (tag && !html.includes('__VEIL_WISP__')) html = html.replace(/<head[^>]*>/, `$&\n\t\t${tag}`);
+    writeFileSync(p, html);
+  }
+}
+
+postBuild();
 if (existsSync(built) && !force && statSync(built).mtimeMs > statSync(patchFile).mtimeMs) {
   console.log('roblox: up to date');
   process.exit(0);
@@ -62,15 +91,5 @@ for (const [pkg, name] of [['geist', 'geist'], ['geist-mono', 'geist-mono']])
 run('npm', ['ci', '--no-audit', '--no-fund']);
 console.log('roblox: building webblox with the pinned engine…');
 run(process.execPath, [join(CACHE, 'scripts', 'build.mjs'), '--engine', 'local', '--out', TARGET]);
-// The performance page opens the player with ?perf=1; keep the overlay next to it in every rebuild.
-const perf = join(ROOT, 'scripts', 'roblox-perf.js');
-if (existsSync(perf)) {
-  copyFileSync(perf, join(TARGET, 'player', 'perf.js'));
-  const idx = join(TARGET, 'player', 'index.html');
-  let html = readFileSync(idx, 'utf8');
-  if (!html.includes('perf.js')) {
-    html = html.replace('</body>', '<script src="perf.js"></script>\n</body>');
-    writeFileSync(idx, html);
-  }
-}
+postBuild();
 console.log('roblox: built ' + TARGET);

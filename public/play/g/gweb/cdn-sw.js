@@ -28,6 +28,21 @@ function binaryBase(manifest) {
   if (ROOT.hostname === 'cdn.staticdelivr.com' && match) return new URL(`https://raw.githubusercontent.com/${match[1]}/${match[2]}/${match[3]}/${match[4]}`);
   return ROOT;
 }
+// On a published copy (cdn.staticdelivr.com/gh/<user>/<repo>/<ref>/...), StaticDelivr answers binary files that are not
+// in the manifest (the launcher's images, stray wasm) with a 301 that has no Location, which never completes: those come
+// from GitHub instead. Off the CDN (local dev) RAW is null and every response passes through as before.
+const GH = /^\/gh\/([^/]+)\/([^/]+)\/([^/]+)\//.exec(ROOT.pathname);
+const RAW = ROOT.hostname === 'cdn.staticdelivr.com' && GH ? `https://raw.githubusercontent.com/${GH[1]}/${GH[2]}/${GH[3]}/` : null;
+const RAW_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon', wasm: 'application/wasm' };
+async function fromGitHub(request, url) {
+  const headers = {};
+  const range = request.headers.get('Range');
+  if (range) headers.Range = range;
+  const r = await fetch(RAW + url.pathname.slice(GH[0].length) + url.search, { method: request.method, headers, mode: 'cors', credentials: 'omit', redirect: 'follow' });
+  const out = isolationHeaders({ 'Content-Type': RAW_TYPES[url.pathname.split('.').pop().toLowerCase()] || r.headers.get('Content-Type') || 'application/octet-stream' });
+  for (const name of ['Content-Range', 'Accept-Ranges', 'Cache-Control', 'ETag', 'Last-Modified']) if (r.headers.has(name)) out.set(name, r.headers.get(name));
+  return new Response(request.method === 'HEAD' ? null : r.body, { status: r.status, statusText: r.statusText, headers: out });
+}
 async function manifest() {
   if (!manifestPromise) manifestPromise = (async () => {
     const response = await fetch(new URL('cdn-manifest.json', ROOT).href, { credentials: 'omit', cache: 'no-cache' });
@@ -166,6 +181,7 @@ async function handle(request, url) {
     const path = decodeURIComponent(url.pathname.slice(ROOT.pathname.length));
     if (Object.hasOwn(index.files, path)) return binaryResponse(request, index.files[path], index);
     const response = await fetch(request);
+    if (RAW && response.status === 301) return await fromGitHub(request, url);
     if (response.type === 'opaque' || response.type === 'opaqueredirect') throw Error('Opaque CDN response cannot be isolated');
     return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, statusText: response.statusText, headers: isolationHeaders(response.headers) });
   } catch (error) {

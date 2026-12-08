@@ -119,8 +119,12 @@ export function playUrl(g) {
     // A self-hosted web port: public/play/ frames it same-origin. No proxy, so its own WebSockets,
     // WebAssembly and workers behave exactly as they do when the game is opened directly.
     p.frame = new URL(g.web, BASE).href;
-    p.banner = new URL(g.hero || g.cover, BASE).href;
+    // Its own banner and wordmark in public/covers/ come first; a port of a Steam game fills in what it lacks
+    // from the Pi's art for that appid (play/index.html reads art/library_hero.jpg and art/logo.png).
+    const banner = g.hero || g.cover;
+    if (banner) p.banner = new URL(banner, BASE).href;
     if (g.logo) p.logo = new URL(g.logo, BASE).href;
+    if (g.appid) p.art = artBase(g.appid);
     if (g.coi) p.coi = '1';
     u.search = new URLSearchParams(p).toString();
     return u.href;
