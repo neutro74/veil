@@ -319,6 +319,31 @@ async function installModpack(g) {
   installChunked({ ...g, url: `https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/${g.file}` }, html);
 }
 
+// Veil presents the page as Skate 3, not as a fan-game notice screen. Strip the upstream boot disclaimer and
+// the "fan game" labels; the game's own menus stay. Runs after every vendor/re-split, so a rebuild keeps it.
+function stripSkateNotices(dir) {
+  const edit = (name, fn) => {
+    const p = join(dir, name);
+    if (existsSync(p)) writeFileSync(p, fn(readFileSync(p, 'utf8')));
+  };
+  edit('index.html', (s) =>
+    s
+      .replace('skate. 3 Rust Engine — an unofficial fan game. Not made by EA.', 'skate. 3 — Rust and WebGPU in the browser.')
+      .replace('<title>skate. 3 — Fan Game</title>', '<title>skate. 3</title>')
+      .replace('<span class="ld-brand-tag">FAN GAME</span>', '<span class="ld-brand-tag">WEBGPU</span>')
+      .replace("/* --- Fan game disclaimer (stands in for the original's boot notices) --- */", '/* --- Boot notice --- */'),
+  );
+  edit('frontend.js', (s) =>
+    s
+      .replace('// --- 1. Boot notice: the fan game disclaimer, in the spot where the original', '// --- 1. Boot notice, in the spot where the original')
+      .replace("text('THIS IS A FAN GAME',", "text('PORT CARVERTON',")
+      .replace(/body\.innerHTML = `[\s\S]*?`;/, 'body.innerHTML = `\n        <p>Skate 3 in your browser, on a Rust and WebGPU engine.</p>\n        <p>Settings are saved in this browser. Don\'t close the tab while the game is loading.</p>`;')
+      .replace("text('RUST ENGINE  ·  FAN GAME',", "text('RUST ENGINE  ·  WEBGPU',")
+      .replace(/legal\.append\(\s*document\.createTextNode\('Unofficial fan game[\s\S]*?contactLink\(\)\);/, "legal.append(\n        document.createTextNode('Contact: '),\n        contactLink());"),
+  );
+  edit('main.js', (s) => s.replace(/\n  'This is a fan game, not an EA release\.[^']*',/, ''));
+}
+
 async function installSkate() {
   const dir = join(OUT, SKATE.id);
   const meta = join(dir, 'meta.json');
@@ -426,6 +451,7 @@ self.addEventListener('fetch', (e) => {
   // The live site's manifest.json is a list of that user's custom characters, not game data. Keeping it
   // makes the engine look for files this install does not have. The pack supplies the real file list.
   writeFileSync(join(dir, 'manifest.json'), '[]\n');
+  stripSkateNotices(dir);
 
   writeFileSync(
     join(dir, 'meta.json'),

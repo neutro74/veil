@@ -352,3 +352,12 @@ therefore requested `/undefined`.
 host; GMod's own launcher service workers need the same 301→raw fallback for the 146 launcher images;
 Baldi and Rocket League still load some assets from jsDelivr/r2.dev rather than this repo; Skate 3
 multiplayer still needs a `/net` relay. Steam emoticons remain on the Pi.
+
+## v0.57: Skate 3 presentation (2026-12-08)
+
+The user asked for the "fan game" wording to go. `installSkate()` now calls `stripSkateNotices()` after staging
+the engine (so a rebuild keeps it): the page title/meta and loading tag are neutral, the boot screen says
+`PORT CARVERTON` and "Skate 3 in your browser, on a Rust and WebGPU engine", the title subtitle is
+`RUST ENGINE · WEBGPU`, the legal footer keeps only the contact, and the loading tip no longer calls it a fan
+game. The card is `Web port` with no "fan-made"/"not EA" sentence. The engine is still the open-source
+SK8-ENGINE and the data is the player's Skate 3 copy; `Black Box Park` is a level name and was left alone.

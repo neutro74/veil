@@ -7350,10 +7350,10 @@ index 0000000..a9a2554
 +export const primaryGroup = async (net, userId) => (await net.api(`https://groups.roblox.com/v1/users/${enc(userId)}/groups/primary/role`).catch(() => null))?.group?.id ?? null;
 diff --git a/src/js/vb/app.js b/src/js/vb/app.js
 new file mode 100644
-index 0000000..bf2731c
+index 0000000..5baade3
 --- /dev/null
 +++ b/src/js/vb/app.js
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,257 @@
 +// Veilblox's shell: the sidebar (Roblox's own sections), the top bar (search, Robux, notifications, you),
 +// and a router over location.hash. Pages are kept once built, so Back returns to them as they were,
 +// scrolled where they were; following a link builds the page fresh.
@@ -7543,7 +7543,10 @@ index 0000000..bf2731c
 +		$("bell").hidden = !user;
 +		for (const a of navEl.querySelectorAll('.nav-item[data-auth="1"]')) a.classList.toggle("locked", !user);
 +		if (!user) {
-+			box.replaceChildren(h("button.btn.primary.small", { type: "button", dataset: { signin: "" } }, "Sign in"));
++			box.replaceChildren(
++				h("button.btn.primary.small", { type: "button", dataset: { signin: "" } }, "Sign in"),
++				h("button.btn.small", { type: "button", onclick: () => ctx.createAccount() }, "Create account"),
++			);
 +			for (const b of Object.values(badges)) b.hidden = true;
 +		} else {
 +			const img = h("img", { alt: "" });
@@ -7930,10 +7933,10 @@ index 0000000..6b9621d
 +}
 diff --git a/src/js/vb/main.js b/src/js/vb/main.js
 new file mode 100644
-index 0000000..abdd1c7
+index 0000000..105f711
 --- /dev/null
 +++ b/src/js/vb/main.js
-@@ -0,0 +1,743 @@
+@@ -0,0 +1,750 @@
 +// Veilblox's entry: the Roblox connection, the account, and the shared pieces every page uses
 +// (toasts, sheets for sign-in, settings and purchases). app.js draws the shell and routes pages.
 +
@@ -8617,7 +8620,14 @@ index 0000000..abdd1c7
 +	if (EMBEDDED) toVeil("roblox-open", { url });
 +	else window.open(url, "_blank", "noopener");
 +}
-+const createAccount = () => openExternal("https://www.roblox.com/signup");
++// Create the account inside Veilblox: the sign-in browser loads Roblox's own sign-up page over Scramjet
++// (with the Wisp transport), so the captcha and email checks happen on roblox.com and the session lands in
++// the same cookie jar. The browser page links back to webblox once the new account is signed in.
++const createAccount = () => {
++	const u = new URL("browser.html", BASE);
++	u.searchParams.set("url", "https://www.roblox.com/signup");
++	location.assign(u.href);
++};
 +
 +// ---- the app ---------------------------------------------------------------------------------
 +

@@ -42,7 +42,7 @@ export const GAMES = [
   { id: 'mc-mod-vanilla', title: 'Minecraft 1.6.4 Vanilla', year: 2013, kind: 'Sandbox', port: 'Eaglercraft modpack', web: 'games/mc-mod-vanilla/', cover: 'covers/mc-mod-vanilla.jpg', hero: 'covers/mc-mod-vanilla-hero.jpg', about: 'Eaglercraft 1.6.4, unmodded: the plain 1.6.4 client in the browser.' },
 
   // Skate 3: the open-source Rust engine rebuilt for WebGPU; the engine is self-hosted and its map data streams.
-  { id: 'skate3', title: 'Skate 3', year: 2010, kind: 'Sports', port: 'Fan port', web: 'games/skate3/', cover: 'covers/skate3.jpg', hero: 'covers/skate3-hero.jpg', about: 'A fan-made Rust and WebGPU rebuild of Skate 3’s FlickIt skating in Port Carverton. Not EA’s code, and it needs WebGPU.' },
+  { id: 'skate3', title: 'Skate 3', year: 2010, kind: 'Sports', port: 'Web port', web: 'games/skate3/', cover: 'covers/skate3.jpg', hero: 'covers/skate3-hero.jpg', about: 'Skate 3’s FlickIt skating in Port Carverton, running in the browser on a Rust and WebGPU engine. WebGPU required.' },
 
   // Emulated classics: EmulatorJS + the ROM, both served from this app.
   { id: 'emu-nes-smb3', title: 'Super Mario Bros. 3', year: 1988, kind: 'Platformer', port: 'NES', web: 'games/emu-nes-smb3/', cover: 'covers/emu-nes-smb3.jpg', hero: 'covers/emu-nes-smb3-hero.jpg', about: 'Mario’s leaf-tailed 1988 adventure across eight worlds, with the Tanooki suit and the Koopalings.' },
