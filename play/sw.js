@@ -9,12 +9,39 @@ const GH = /^\/gh\/([^/]+)\/([^/]+)\/([^/]+)\//.exec(location.pathname);
 const ROOT = GH ? `/gh/${GH[1]}/${GH[2]}/${GH[3]}/` : null;
 const RAW = location.hostname === 'cdn.staticdelivr.com' && ROOT ? `https://raw.githubusercontent.com/${GH[1]}/${GH[2]}/${GH[3]}/` : null;
 
+// raw.githubusercontent.com now and then resets a transfer (about 1 in 40 files when measured), and one lost
+// file used to end a game's load. A file is read in full here, so a reset partway through is retried too:
+// twice from GitHub, then from jsDelivr's copy of the same tag. Files too big to hold stream instead.
+const JSD = RAW ? `https://cdn.jsdelivr.net/gh/${GH[1]}/${GH[2]}@${GH[3]}/` : null;
+const HOLD = 48 * 1024 * 1024;
+async function mirrored(path, init = {}) {
+  const from = [RAW, RAW, JSD];
+  let last = null;
+  for (let i = 0; i < from.length; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 400 * i));
+    try {
+      const r = await fetch(from[i] + path, { ...init, credentials: 'omit', redirect: 'follow' });
+      if (!r.ok) {
+        last = r;
+        continue;
+      }
+      if (Number(r.headers.get('content-length')) > HOLD) return r;
+      const body = await r.arrayBuffer();
+      return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+    } catch (e) {
+      last = e;
+    }
+  }
+  if (last instanceof Response) return last;
+  throw last;
+}
+
 async function fetchWithRaw(request) {
   const res = await fetch(request);
   if (!RAW || res.status !== 301) return res;
   const url = new URL(request.url);
   if (url.origin !== location.origin || !url.pathname.startsWith(ROOT)) return res;
-  const r = await fetch(RAW + url.pathname.slice(ROOT.length) + url.search, { headers: request.headers, credentials: 'omit', redirect: 'follow' });
+  const r = await mirrored(url.pathname.slice(ROOT.length) + url.search, { headers: request.headers });
   if (!r.ok) return r;
   const type = /\.wasm(\.|$)/i.test(url.pathname) ? 'application/wasm' : r.headers.get('content-type') || 'application/octet-stream';
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });

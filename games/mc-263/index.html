@@ -33,12 +33,23 @@
   const post = (m) => { try { if (parent !== window) parent.postMessage(m, '*'); } catch {} };
   let done = 0;
   const fail = (e) => { document.body.classList.add('failed'); $('e').textContent = e.message || String(e); };
+  // A part can fail now and then (a mirror resets the transfer); one lost part must not end the whole load.
+  const part = async (i) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
+        if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
+        return await r.blob();
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await new Promise((res) => setTimeout(res, 700 * attempt));
+      }
+    }
+  };
   (async () => {
     const chunks = [];
     for (let i = 0; i < PARTS; i++) {
-      const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: 'force-cache' });
-      if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
-      const b = await r.blob();
+      const b = await part(i);
       done += b.size;
       chunks.push(b);
       const pct = Math.min(99, Math.floor((done / TOTAL) * 100));

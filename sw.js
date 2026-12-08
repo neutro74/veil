@@ -17,7 +17,7 @@ function load(...files) {
   }
   return true;
 }
-const hasUV = load('a/24c817c4fe.js', 'a/b62a410d20.js', 'a/bdaf47b5db.js');
+const hasUV = load('a/24c817c4fe.js', 'a/b15ac81873.js', 'a/bdaf47b5db.js');
 const hasScramjet = load('a/8053097259.js');
 
 // Ultraviolet starts its bare-mux client on construction, so it waits until a UV page is opened.
@@ -40,8 +40,35 @@ function rawFor(href) {
   return RAW + u.pathname.slice(SCOPE.length) + u.search;
 }
 
+// raw.githubusercontent.com now and then resets a transfer (about 1 in 40 files when measured), and one lost
+// part used to end a whole game's load. A file is read in full here, so a reset partway through is retried
+// too: twice from GitHub, then from jsDelivr's copy of the same tag. Files too big to hold stream instead.
+const JSD = RAW ? `https://cdn.jsdelivr.net/gh/${GH[1]}/${GH[2]}@${GH[3]}/` : null;
+const HOLD = 48 * 1024 * 1024;
+async function mirrored(path, init = {}) {
+  const from = [RAW, RAW, JSD];
+  let last = null;
+  for (let i = 0; i < from.length; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 400 * i));
+    try {
+      const r = await fetch(from[i] + path, { ...init, credentials: 'omit', redirect: 'follow' });
+      if (!r.ok) {
+        last = r;
+        continue;
+      }
+      if (Number(r.headers.get('content-length')) > HOLD) return r;
+      const body = await r.arrayBuffer();
+      return new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+    } catch (e) {
+      last = e;
+    }
+  }
+  if (last instanceof Response) return last;
+  throw last;
+}
+
 async function fromGitHub(path, type) {
-  const r = await fetch(RAW + path, { credentials: 'omit' });
+  const r = await mirrored(path);
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
 }
 
@@ -52,7 +79,7 @@ async function fetchWithRaw(request) {
   if (!RAW || res.status !== 301) return res;
   const url = rawFor(request.url);
   if (!url) return res;
-  const r = await fetch(url, { headers: request.headers, credentials: 'omit', redirect: 'follow' });
+  const r = await mirrored(url.slice(RAW.length), { headers: request.headers });
   if (!r.ok) return r;
   const path = new URL(request.url).pathname;
   const type = /\.wasm(\.|$)/i.test(path) ? 'application/wasm' : r.headers.get('content-type') || 'application/octet-stream';

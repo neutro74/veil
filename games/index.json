@@ -167,12 +167,5 @@
   "parts": 2,
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/vanilla.zip",
   "built": 1796664109656
- },
- "skate3": {
-  "id": "skate3",
-  "name": "Skate 3",
-  "source": "https://skate.aaddpp.lol/",
-  "wasmParts": 8,
-  "built": 1796752349964
  }
 }
