@@ -1,8 +1,9 @@
 <script>
   import { tip } from '../../lib/tooltip.js';
-  // The Games Shard: GameBox's games and Garry's Mod (Garry's Web), with Steam's art. GameBox games open in
-  // Veil's own player in a new tab, since their engines need a cross-origin isolated page of their own.
-  // Games admins add by address play here, through the proxy.
+  // The Games Shard: GameBox's games and Garry's Mod (Garry's Web), with Steam's art. Every game plays here,
+  // never in a tab: Veil's player (public/play/) goes in a frame over the library, and its service worker
+  // isolates that frame on its own (Document-Isolation-Policy) for engines that need threads.
+  // Games admins add by address play here too, through the proxy.
   import { fade, fly } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { api, isAdmin, syncedDoc, mediaUrl, uploadImage } from '../../lib/account.svelte.js';
@@ -10,6 +11,9 @@
   import { GAMES, GARRYS_WEB, coverOf, heroOf, logoOf, playUrl, packSizes, formatBytes } from '../../lib/gamebox.js';
   import ProxyFrame from '../ui/ProxyFrame.svelte';
   import Modal from '../ui/Modal.svelte';
+  import Veilblox from '../games/Veilblox.svelte';
+  import { launch } from '../../lib/launch.svelte.js';
+  import { BASE } from '../../lib/engines.js';
   import { Play, Heart, Plus, ChevronLeft, Maximize, RotateCw, ArrowUpRight, Pencil, Trash2, Upload } from '@lucide/svelte';
 
   const mine = syncedDoc('games', { fav: [], recent: [] });
@@ -32,9 +36,72 @@
     .map((id) => GAMES.find((g) => g.id === id))
     .filter(Boolean);
 
+  // Veilblox (Roblox) opens here, in the Shard, and stays as you left it when you go back to the library.
+  let roblox = $state(false);
+  let robloxSeen = $state(false);
   function play(g) {
     mine.data.recent = [g.id, ...mine.data.recent.filter((x) => x !== g.id)].slice(0, 20);
-    window.open(playUrl(g), '_blank');
+    if (g.veilblox) {
+      robloxSeen = roblox = true;
+      return;
+    }
+    open(playUrl(g), g.title);
+  }
+  // Started from elsewhere in Veil (the Home widget).
+  $effect(() => {
+    const g = launch.id && GAMES.find((x) => x.id === launch.id);
+    if (!g) return;
+    launch.id = null;
+    play(g);
+  });
+
+  // Veil's player in a frame. Its worker has to be active before the frame's first request, so that the
+  // page arrives isolated; a frame that still arrives without isolation says so, and is retried in place.
+  const PLAYER = new URL('play/', BASE);
+  let game = $state(null); // { src, title, key, failed }
+  let gameStage = $state();
+  let worker = null;
+  function playerWorker() {
+    worker ??= (async () => {
+      await navigator.serviceWorker.register(new URL('sw.js', PLAYER).href, { scope: PLAYER.pathname });
+      // Every worker under the player (Garry's Web has its own) is brought up to date first: an old one would
+      // answer the game's frame without the header that isolates it in Veil.
+      const regs = (await navigator.serviceWorker.getRegistrations()).filter((r) => r.scope.startsWith(PLAYER.href));
+      await Promise.race([
+        Promise.all(
+          regs.map(async (reg) => {
+            await reg.update().catch(() => {});
+            const w = reg.installing || reg.waiting;
+            if (w) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
+          }),
+        ),
+        new Promise((r) => setTimeout(r, 5000)),
+      ]);
+    })();
+    worker.then(() => (worker = null), () => (worker = null));
+    return worker;
+  }
+  async function open(src, title) {
+    sessionStorage.removeItem('veil.play.isolation');
+    game = { src: null, title, key: 0, failed: '' };
+    try {
+      await playerWorker();
+    } catch {}
+    if (game?.title === title) game.src = src;
+  }
+  function closeGame() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    game = null;
+  }
+  function restart() {
+    sessionStorage.removeItem('veil.play.isolation');
+    game.failed = '';
+    game.key++;
+  }
+  function onMessage(e) {
+    const frame = gameStage?.querySelector('iframe');
+    if (!game || !frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+    if (e.data?.veil === 'game-close') closeGame();
   }
   function fav(g, e) {
     e?.stopPropagation();
@@ -107,7 +174,26 @@
   </div>
 {/snippet}
 
-{#if playing}
+<svelte:window onmessage={onMessage} />
+
+{#if game}
+  <div class="player" in:fade={{ duration: 260 }} out:fade={{ duration: 200 }}>
+    <div class="stage" bind:this={gameStage}>
+      {#if game.src}
+        {#key game.key}
+          <iframe src={game.src} title={game.title} allow="fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map" allowfullscreen onload={(e) => e.currentTarget.focus()}></iframe>
+        {/key}
+      {:else}
+        <div class="loading"><span class="spin"></span></div>
+      {/if}
+    </div>
+    <div class="corner">
+      <button onclick={closeGame}><ChevronLeft size={15} /> Games</button>
+      <button onclick={restart} aria-label="Restart" use:tip={'Restart'}><RotateCw size={14} /></button>
+      <button onclick={() => gameStage?.requestFullscreen?.()} aria-label="Full screen" use:tip={'Full screen'}><Maximize size={14} /></button>
+    </div>
+  </div>
+{:else if playing}
   <div class="player" in:fade={{ duration: 260 }}>
     <div class="stage" bind:this={stage}>
       <ProxyFrame url={playing.url} reloadKey={reload} onload={() => setTimeout(() => (loaded = true), 300)} />
@@ -136,7 +222,7 @@
           <p>{f.about}</p>
           <div class="ha">
             <button class="playb" onclick={() => play(f)}><Play size={16} fill="currentColor" /> Play</button>
-            {#if f.gweb}<button class="altb" onclick={() => window.open(GARRYS_WEB, '_blank')} use:tip={'Open Garry’s Web in a new tab'} aria-label="Open Garry’s Web"><ArrowUpRight size={18} strokeWidth={1.8} /></button>{/if}
+            {#if f.gweb}<button class="altb" onclick={() => open(GARRYS_WEB, 'Garry’s Web')} use:tip={'Open Garry’s Web'} aria-label="Open Garry’s Web"><ArrowUpRight size={18} strokeWidth={1.8} /></button>{/if}
             <span class="hm">{meta(f)}</span>
           </div>
         </div>
@@ -178,6 +264,12 @@
         </div>
       {/if}
     </div>
+  </div>
+{/if}
+
+{#if robloxSeen}
+  <div class="vbwrap" class:off={!roblox} inert={!roblox}>
+    <Veilblox onclose={() => (roblox = false)} />
   </div>
 {/if}
 
@@ -514,6 +606,21 @@
     font-size: 12px;
     color: var(--faint);
   }
+  .vbwrap {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    transition:
+      opacity var(--t) var(--ease),
+      visibility 0s;
+  }
+  .vbwrap.off {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--t) var(--ease),
+      visibility 0s var(--t);
+  }
   .player {
     position: absolute;
     inset: 0;
@@ -522,6 +629,14 @@
   .stage {
     position: absolute;
     inset: 0;
+  }
+  .stage iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #000;
   }
   .loading {
     position: absolute;

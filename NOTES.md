@@ -278,3 +278,30 @@ through our relay; the engine still needs a signed-in Roblox account to complete
 The test page chooses a renderer from the adapter it actually sees: WebGPU on NVIDIA/Ampere, WebGL 2 on the AMD iGPU (or when WebGL is unavailable). The OpenCode desktop browser is pinned to `renderD128` (AMD, 2 GB); the RTX 3050 is `renderD129`. A headed system Chromium launched with `--ozone-platform=x11 --render-node-override=/dev/dri/renderD129 --use-angle=vulkan --enable-features=Vulkan,WebGPU --enable-unsafe-webgpu` reports `webgpu: "nvidia / ampere"`, confirming the dGPU path. Wayland + Vulkan is rejected by Chromium; that path must use XWayland (`--ozone-platform=x11`). The WebGPU device loss in the Roblox log was `VK_ERROR_OUT_OF_DEVICE_MEMORY` on the 2 GB iGPU; the `.wasm.br`/`.wasm.gz` 404s are normal fallbacks to the plain 104 MB `WebClient.wasm`.
 
 Verified WebGL 2 on the RTX 3050: `DRI_PRIME=1 chromium-browser --user-data-dir=/tmp/roblox-nvidia-gl --ozone-platform=x11 --render-node-override=/dev/dri/renderD129 --ignore-gpu-blocklist 'http://localhost:8790/roblox-test/?nowebgpu=1'` selects `renderer: webgl`, skips the WebGPU probe, and the player shows `ANGLE (Mesa, zink Vulkan 1.4(NVIDIA GeForce RTX 3050 Laptop GPU (NVIDIA_PROPRIETARY)), OpenGL 4.6)`. The engine loaded, COI was true, and there was no SIGTRAP. The FPS reading during loading is not a gameplay benchmark. The X11 + `--use-angle=vulkan` WebGPU path SIGTRAPs Chromium 156 on this machine (coredump signal 5); avoid that flag combination for now.
+
+## Veilblox: Chromebook frame rate, new UI (2026-12-08)
+
+- **Saved quality level.** Roblox's frame-rate manager writes `frm.cfg` to the engine's OPFS
+  (`rbx-storage-38/<hash>`): `# frm config 1`, a default level, a count, then `<placeId> <level>` lines
+  (levels 1–21; `FStringFRMLockstepProfileOverride` maps 1→500 studs, 2→800, 3→1200, 4–12→1600). The
+  next visit starts at the saved level. After a smooth session at home a Chromebook saved a high level for
+  NDS; the next visits ran at 0.3 fps for minutes while the manager stepped down (it needs frames to
+  measure). `boot.js` `capSavedQuality` lowers saved levels to the tier's `qualityCap` (low 3, balanced 8)
+  before the engine starts; `?qualityCap=N|none` overrides. The perf overlay reports `quality`
+  (`before`/`after`/`cap`/`saved`).
+- **Low tier also sets** `FRMUseConstantFrameTimeTarget` + `FRMConstantFrameTimeTargetMs=20` (both F/DF
+  spellings; not in the pinned set, so unverified that the engine reads them — check the overlay data).
+- **The Xvfb/AMD harness is not a Chromebook.** CPUQuota=65% is under one core (a real N4000 is faster),
+  and Dawn on X11 fails to import canvas memory after a while (black frames). Trust the overlay log
+  (`run/funnel/data/roblox-perf.log`) from the real device; use the harness only for A/B on one setup.
+  `pgrep -f`/`pkill -f` patterns kill the calling shell when the pattern is in its own command line.
+- **Private servers** join through `/v1/join-private-game` (`accessCode` from the server list, `linkCode`
+  from links); `?accessCode=`/`?linkCode=` on the player, passed through Veil's player URLs.
+- **New Veilblox UI** (`src/js/vb/`, `css/vb.css`, entry `js/vb/main.js`): sidebar of Roblox's sections,
+  pages for Home, Charts, Marketplace, item, Avatar editor, Inventory, Friends, Chat, Communities,
+  community, Notifications, Robux, Trades, Profile, Search, experience; sheets for sign-in (quick code,
+  password with 2-step, cookie), settings and purchases. The Weblox launcher (`launcher.js`, `home/*`) is
+  gone; `browser.html` (roblox.com sign-in) still uses `app.css` + `veilblox.css`. roblox.com pages
+  (sign-up, buy Robux, new trade) open in Veil's browser via `roblox-open`.
+- Chat lists friends with no conversation yet as `id: null`; Veilblox keys them `new:<userId>` and creates
+  the conversation on the first message. Notifications and opening a chat mark things read on the account.

@@ -6,7 +6,7 @@
 // Roblox pins the engine version itself (engine/pin.json). webblox only provides the host page,
 // the COI service worker, the Wisp networking and the launcher.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +21,9 @@ if (process.env.GAMES_SKIP && !force) {
   console.log('roblox: skipped (GAMES_SKIP)');
   process.exit(0);
 }
-if (existsSync(join(TARGET, 'player', 'engine.json')) && !force) {
+const built = join(TARGET, 'player', 'engine.json');
+const patchFile = join(ROOT, 'scripts', 'roblox', 'veil.patch');
+if (existsSync(built) && !force && statSync(built).mtimeMs > statSync(patchFile).mtimeMs) {
   console.log('roblox: up to date');
   process.exit(0);
 }
@@ -38,55 +40,25 @@ if (!existsSync(join(CACHE, '.git'))) {
 }
 run('git', ['checkout', '--quiet', COMMIT]);
 
-// Veil's own Wisp relay is same-origin and keyed by the signed-in session. The player and the
-// launcher both read this setting; sign-in must go through a relay near the player.
-const settings = join(CACHE, 'src', 'js', 'lib', 'settings.js');
-let s = readFileSync(settings, 'utf8');
-const oldWisp = `// A public Wisp server so the site works out of the box. Traffic to Roblox is TLS
-// end-to-end (epoxy terminates TLS in the browser), so the Wisp server only relays
-// encrypted bytes. Anyone can point this at their own server in Settings.
-export const DEFAULT_WISP = "wss://wisp.mercurywork.shop/";`;
-const newWisp = `// Veil's own Wisp relay is on this origin and uses the signed-in session as its key. Roblox
-// traffic is TLS end-to-end (epoxy terminates TLS in the browser), so the relay only carries
-// encrypted bytes. Without a Veil session, use this origin's /wisp/; Settings overrides it.
-const VEIL_KEY = (() => { try { return localStorage.getItem("shroud:auth") || ""; } catch { return ""; } })();
-export const DEFAULT_WISP = VEIL_KEY
-  ? \`\${location.protocol === "https:" ? "wss:" : "ws:"}//\${location.host}/wisp/\${encodeURIComponent(VEIL_KEY)}/\`
-  : \`\${location.protocol === "https:" ? "wss:" : "ws:"}//\${location.host}/wisp/\`;`;
-if (!s.includes('VEIL_KEY')) {
-  if (!s.includes(oldWisp)) throw new Error('webblox settings.js: Wisp default not found');
-  s = s.replace(oldWisp, newWisp);
-  writeFileSync(settings, s);
-}
-
-// The home page used to pre-register player/sw.js for the player's scope. The player registers its
-// own worker; the duplicate is aborted when both tabs race, so drop it from the launcher.
-const launcherJs = join(CACHE, 'src', 'js', 'launcher.js');
-let lj = readFileSync(launcherJs, 'utf8');
-lj = lj.replace('\tnavigator.serviceWorker.register("player/sw.js", { scope: "player/" }).catch(() => {});\n', '');
-writeFileSync(launcherJs, lj);
-
-// The player's own worker is the one that must install; a reload or a competing registration can
-// abort it with AbortError. Retry a couple of times instead of failing the launch.
-const playerBoot = join(CACHE, 'src', 'player', 'boot.js');
-let pb = readFileSync(playerBoot, 'utf8');
-pb = pb.replace(
-  '\tawait navigator.serviceWorker.register("sw.js", { scope: "./" });',
-  '\tfor (let i = 0; ; i++) {\n\t\ttry { await navigator.serviceWorker.register("sw.js", { scope: "./" }); break; }\n\t\tcatch (e) { if (e.name !== "AbortError" || i >= 2) throw e; await new Promise((r) => setTimeout(r, 300)); }\n\t}'
+// Veil's changes to webblox live in one patch over the pinned commit: the default relay is Veil's
+// own keyed /wisp/, the player's service worker registration retries, software WebGPU adapters are
+// refused, a Performance profile (Chromebook / balanced / high) sets engine flags and the render
+// scale, and the page carries Veil's look. Edit the clone, then `git diff > scripts/roblox/veil.patch`.
+const PATCH = join(ROOT, 'scripts', 'roblox', 'veil.patch');
+run('git', ['reset', '--quiet', '--hard']);
+run('git', ['clean', '--quiet', '-fd', 'src']);
+run('git', ['apply', '--whitespace=nowarn', PATCH]);
+// Veil's own HTTPS transport (CarriedWebSocket), for networks that stall WebSockets; veil-socket.js
+// steers the relay's WebSockets to it when Veil has picked HTTPS. Its tunnel import is unused here.
+writeFileSync(
+  join(CACHE, 'src', 'js', 'lib', 'veil-http.js'),
+  readFileSync(join(ROOT, 'scripts', 'templates', 'http-transport.js'), 'utf8').replace("new URL('../{{libcurl}}', import.meta.url).href", "'data:text/javascript,'"),
 );
-writeFileSync(playerBoot, pb);
 
-// Keep the page's own branding but make the card land on Roblox, and do not send players to an
-// external repository from inside Veil.
-const home = join(CACHE, 'src', 'index.html');
-let h = readFileSync(home, 'utf8');
-h = h
-  .replace('<title>ro26</title>', '<title>Roblox Web</title>')
-  .replace('<span>ro26</span>', '<span>Roblox</span>')
-  .replace('content="Play Roblox experiences in the browser from GN-MATH AND VEXO."', 'content="Play Roblox experiences in the browser."')
-  .replace('href="https://github.com/elithebest222-gg/ro26#on-networks-that-block-roblox" target="_blank" rel="noopener noreferrer"', 'href="#"');
-writeFileSync(home, h);
-
+// Veil's typeface, for Veilblox's skin (css/veilblox.css).
+mkdirSync(join(CACHE, 'src', 'fonts'), { recursive: true });
+for (const [pkg, name] of [['geist', 'geist'], ['geist-mono', 'geist-mono']])
+  copyFileSync(join(ROOT, 'node_modules', '@fontsource-variable', pkg, 'files', `${pkg}-latin-wght-normal.woff2`), join(CACHE, 'src', 'fonts', `${name}.woff2`));
 run('npm', ['ci', '--no-audit', '--no-fund']);
 console.log('roblox: building webblox with the pinned engine…');
 run(process.execPath, [join(CACHE, 'scripts', 'build.mjs'), '--engine', 'local', '--out', TARGET]);

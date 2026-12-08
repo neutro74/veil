@@ -44,6 +44,7 @@
   #sound { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 8px); z-index: 5; padding: 8px 14px; border-radius: 99px; background: rgba(10, 10, 14, 0.75); backdrop-filter: blur(12px); font-size: 12.5px; opacity: 0; transition: opacity 0.4s var(--ease), transform 0.4s var(--ease); pointer-events: none; }
   #sound.shown { opacity: 1; transform: translate(-50%, 0); }
   svg { width: 15px; height: 15px; }
+  .framed #back, .framed #full { display: none; }
 </style>
 </head>
 <body>
@@ -101,7 +102,14 @@ if (logoSrc) {
   $('name').hidden = false;
 }
 
-$('back').onclick = () => (history.length > 1 ? history.back() : window.close());
+// Inside Veil the player is a frame of the Games Shard: going back closes it there. On its own it's a tab.
+// Veil's own corner (Games, restart, full screen) stands in for these buttons when the player is framed.
+if (window.parent !== window) document.documentElement.classList.add('framed');
+function leave() {
+  if (window.parent !== window) return window.parent.postMessage({ veil: 'game-close' }, location.origin);
+  history.length > 1 ? history.back() : window.close();
+}
+$('back').onclick = leave;
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}));
 addEventListener('pointermove', (e) => $('bar').classList.toggle('near', e.clientY < 70));
 document.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!document.pointerLockElement));
@@ -308,6 +316,62 @@ async function frameGame(src) {
   setTimeout(() => { if (!finished && !stopped) finish(); }, 20000);
 }
 
+// Roblox (Veilblox): Roblox's own engine, in the Veilblox player under this screen. The engine uses threads, so the
+// frame has to be cross-origin isolated too: its own service worker (games/roblox/player/sw.js) isolates it, and is
+// registered here first so even the frame's first response carries the headers. The player tells this page when
+// the experience is on screen and when the player leaves.
+async function roblox(placeId) {
+  const root = new URL('../games/roblox/player/', location.href);
+  try {
+    await navigator.serviceWorker.register(new URL('sw.js', root).href, { scope: root.pathname });
+    const reg = await navigator.serviceWorker.getRegistration(root.href);
+    const w = reg?.installing || reg?.waiting;
+    if (w && !reg.active) await new Promise((r) => w.addEventListener('statechange', () => w.state === 'activated' && r()));
+  } catch {
+    return fail('Roblox couldn’t start here.');
+  }
+  const p = new URLSearchParams({ placeId, veil: '1' });
+  for (const k of ['gameId', 'followUserId', 'accessCode', 'linkCode', 'perf']) if (q.get(k)) p.set(k, q.get(k));
+  status('Starting Roblox');
+  const frame = document.createElement('iframe');
+  frame.id = 'game';
+  frame.allow = 'fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map';
+  frame.setAttribute('allowfullscreen', '');
+  frame.src = new URL('?' + p, root).href;
+  canvas.replaceWith(frame);
+  addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const d = e.data || {};
+    if (d.veil === 'game-status' && !finished) $('step').textContent = d.text;
+    else if (d.veil === 'game-progress' && d.total && !finished) {
+      $('track').classList.remove('waiting');
+      const pct = Math.max(1, Math.min(99, (d.done / d.total) * 100));
+      $('fill').style.width = pct + '%';
+      $('percent').textContent = Math.round(pct) + '%';
+      $('step').textContent = 'Downloading Roblox';
+    } else if (d.veil === 'game-ready') {
+      finish();
+      setTimeout(() => frame.focus(), 450);
+    } else if (d.veil === 'game-error') {
+      // The player shows its own error, with details to copy; reveal it.
+      finish();
+    } else if (d.veil === 'game-exit') {
+      $('back').click();
+    }
+  });
+  $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : frame.requestFullscreen().catch(() => {}));
+  setInterval(() => {
+    try {
+      const d = frame.contentDocument;
+      if (!d || d.__veilLock) return;
+      d.__veilLock = true;
+      d.addEventListener('pointerlockchange', () => document.body.classList.toggle('locked', !!d.pointerLockElement));
+    } catch {}
+  }, 1000);
+  // The engine is large; a first visit can take a while on a slow connection, but never forever.
+  setTimeout(() => { if (!finished && !stopped) finish(); }, 120000);
+}
+
 async function garrysWeb(root) {
   const page = root + 'web/index.html';
   $('alt').classList.add('can');
@@ -371,7 +435,7 @@ async function garrysWeb(root) {
   setInterval(tame, 300);
   // A cross-origin frame keeps its own loading screen; the outer player cannot watch its DOM, so reveal it on load.
   if (!sameOrigin) frame.addEventListener('load', () => setTimeout(finish, 1200));
-  $('back').onclick = () => (history.length > 1 ? history.back() : window.close());
+  $('back').onclick = leave;
   const started = Date.now();
   const watch = !sameOrigin ? null : setInterval(() => {
     let d;
@@ -417,6 +481,12 @@ async function garrysWeb(root) {
     // Some WASM/Unity ports use threads; the play service worker is the isolation boundary they need.
     if (q.get('coi') === '1' && !(await isolate())) return fail('This browser would not let the game use threads here.');
     return frameGame(frameSrc);
+  }
+  if (q.get('roblox')) {
+    if (!/^\d{1,20}$/.test(q.get('roblox'))) return fail('That isn’t a Roblox experience.');
+    if (!(await isolate())) return fail('This browser would not let the game use threads here.');
+    sessionStorage.removeItem('veil.play.isolation');
+    return roblox(q.get('roblox'));
   }
   // Garry's Web's local launcher is same-origin and shares COI with this page, so isolate the outer player
   // first. A cross-origin launcher still has to be the top-level page (its first response has no CORP).

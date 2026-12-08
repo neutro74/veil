@@ -17,6 +17,9 @@ function isolationHeaders(original) {
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
   headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  // Veil plays Garry's Mod in a frame of its Games Shard: this isolates that frame on its own (COOP/COEP only
+  // isolate a top-level page).
+  headers.set('Document-Isolation-Policy', 'isolate-and-credentialless');
   return headers;
 }
 function binaryBase(manifest) {

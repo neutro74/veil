@@ -1,8 +1,9 @@
 <script>
   // Games: the one you played last in its Steam art, with Play; more of them when bigger.
   import { syncedDoc } from '../../../lib/account.svelte.js';
-  import { GAMES, art, playUrl } from '../../../lib/gamebox.js';
+  import { GAMES, coverOf, heroOf, logoOf } from '../../../lib/gamebox.js';
   import { go } from '../../../lib/shards.js';
+  import { launch } from '../../../lib/launch.svelte.js';
   import { Play } from '@lucide/svelte';
 
   let { size } = $props();
@@ -13,27 +14,29 @@
   function play(g, e) {
     e?.stopPropagation();
     mine.data.recent = [g.id, ...(mine.data.recent ?? []).filter((x) => x !== g.id)].slice(0, 20);
-    window.open(playUrl(g), '_blank');
+    // It plays in the Games Shard, like every game.
+    launch.id = g.id;
+    go('games');
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="wg gm {size}" onclick={() => go('games')}>
   {#if top}
-    {#key top.id}<img class="bg" src={art(top.appid, size === 's' ? 'library_600x900_2x.jpg' : 'library_hero.jpg')} alt="" />{/key}
+    {#key top.id}<img class="bg" src={size === 's' ? coverOf(top) : heroOf(top)} alt="" />{/key}
     <span class="shade"></span>
     <div class="foot">
       <span class="lbl">{recent.length ? 'Continue playing' : 'Games'}</span>
       {#if size === 's'}
         <b>{top.title}</b>
       {:else}
-        <img class="logo" src={art(top.appid, 'logo.png')} alt={top.title} />
+        {#if logoOf(top)}<img class="logo" src={logoOf(top)} alt={top.title} />{:else}<b class="name">{top.title}</b>{/if}
       {/if}
       <div class="row">
         <button class="play" onclick={(e) => play(top, e)}><Play size="1em" fill="currentColor" />{#if size !== 's'} Play{/if}</button>
         {#if size !== 's'}
           {#each list.slice(1, size === 'l' ? 6 : 4) as g (g.id)}
-            <button class="mini" onclick={(e) => play(g, e)} aria-label="Play {g.title}"><img src={art(g.appid, 'library_600x900_2x.jpg')} alt="" loading="lazy" /></button>
+            <button class="mini" onclick={(e) => play(g, e)} aria-label="Play {g.title}"><img src={coverOf(g)} alt="" loading="lazy" /></button>
           {/each}
         {/if}
       </div>

@@ -2,7 +2,9 @@
 //  - the Wisp relay the page sends traffic through (/wisp/), plus accounts and Shroud's API behind it;
 //  - a local static host for development and tests, with BASE_PATH to mimic a CDN subfolder.
 import http from 'node:http';
-import { createReadStream, statSync, existsSync } from 'node:fs';
+import { createReadStream, statSync, existsSync, appendFileSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { server as wisp, logging } from '@mercuryworkshop/wisp-js/server';
@@ -150,13 +152,98 @@ function wlSocket(req, socket, head) {
   });
 }
 
+// The newest .ROBLOSECURITY in a Firefox profile, read from a temporary copy (Firefox keeps the file locked)
+// that is deleted straight after.
+function robloxTestCookie(profile) {
+  const dir = mkdtempSync(join(tmpdir(), 'veil-rts-'));
+  try {
+    for (const f of ['cookies.sqlite', 'cookies.sqlite-wal']) if (existsSync(join(profile, f))) copyFileSync(join(profile, f), join(dir, f));
+    const db = new DatabaseSync(join(dir, 'cookies.sqlite'), { readOnly: true });
+    try {
+      return db.prepare("SELECT value FROM moz_cookies WHERE host = '.roblox.com' AND name = '.ROBLOSECURITY' ORDER BY lastAccessed DESC LIMIT 1").get()?.value || '';
+    } finally {
+      db.close();
+    }
+  } catch {
+    return '';
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control', 'expires', 'roblox-assetformat'];
+async function mirrorRbxcdn(req, res, target) {
+  const ctrl = new AbortController();
+  req.on('close', () => ctrl.abort());
+  try {
+    const headers = { 'user-agent': 'Roblox/WinInet', accept: '*/*', 'accept-encoding': 'identity' };
+    if (req.headers.range) headers.range = req.headers.range;
+    const up = await fetch(target, { method: req.method, headers, redirect: 'follow', signal: ctrl.signal });
+    const out = { 'x-veil-mirror': '1', 'cross-origin-resource-policy': 'same-origin' };
+    // fetch() unpacks a compressed body (Roblox's CDN gzips meshes even unasked), but Content-Length still
+    // gives the packed size: passed on, the browser would stop reading there and hand the engine half a mesh.
+    const packed = !!up.headers.get('content-encoding');
+    for (const k of PASS) {
+      const v = up.headers.get(k);
+      if (v && !(packed && (k === 'content-length' || k === 'content-range' || k === 'accept-ranges'))) out[k] = v;
+    }
+    if (!out['cache-control']) out['cache-control'] = 'private, max-age=86400';
+    res.writeHead(up.status, out);
+    if (req.method === 'HEAD' || !up.body) return res.end();
+    const reader = up.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!res.write(value)) await new Promise((r) => res.once('drain', r));
+    }
+    res.end();
+  } catch {
+    if (!res.headersSent) res.writeHead(502, { 'x-veil-mirror': '1' });
+    res.end();
+  }
+}
+
 const server = http.createServer((req, res) => {
+  // Test instances (ROBLOX_PERF_LOG=1) log each request, relay keys hidden, to follow a device's test.
+  if (process.env.ROBLOX_PERF_LOG === '1') {
+    const t0 = Date.now();
+    res.on('finish', () => console.log('req', req.method, (req.url || '').split('?')[0].replace(/^\/wisp\/[^/]+\//, '/wisp/<key>/').slice(0, 120), res.statusCode, `${Date.now() - t0}ms`, String(req.headers['x-forwarded-for'] || '').slice(0, 24)));
+  }
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith(WL_ROOT + 'api/')) {
     return void wlApi(req, res, url).catch((e) => {
       res.writeHead(e.status || 502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
       res.end('upstream error');
     });
+  }
+
+  // Test instances only (ROBLOX_TEST_SESSION = a Firefox profile folder): hands the owner's Roblox session to
+  // a signed-in Veil user, so a test device (a Chromebook) can play without signing in to Roblox. The cookie is
+  // read from that profile at each request and never stored; nothing is served without a valid Veil session.
+  const testSession = process.env.ROBLOX_TEST_SESSION && /^\/wisp\/([^/]+)\/roblox-test-session$/.exec(url.pathname);
+  if (testSession && req.method === 'GET') {
+    const auth = resolveKey(decodeURIComponent(testSession[1]));
+    if (!auth || auth.kind === 'public' || auth.kind === 'open') {
+      res.writeHead(401, { 'cache-control': 'no-store' });
+      return res.end();
+    }
+    const cookie = robloxTestCookie(process.env.ROBLOX_TEST_SESSION);
+    res.writeHead(cookie ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify(cookie ? { cookie } : {}));
+  }
+
+  // Roblox's CDN for Veilblox's player (signed-in users only): the server fetches the public rbxcdn file
+  // and sends it as a plain same-origin download, so a slow device needn't run TLS in WebAssembly through
+  // the relay for every asset while a game loads. Only *.rbxcdn.com; no cookies or user headers go on.
+  const cdn = /^\/wisp\/([^/]+)\/rbxcdn\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.rbxcdn\.com)(\/.*)$/i.exec(url.pathname);
+  if (cdn && (req.method === 'GET' || req.method === 'HEAD')) {
+    const auth = resolveKey(decodeURIComponent(cdn[1]));
+    if (!auth || auth.kind === 'public' || auth.kind === 'open') {
+      res.writeHead(401);
+      return res.end();
+    }
+    mirrorRbxcdn(req, res, `https://${cdn[2].toLowerCase()}${cdn[3]}${url.search}`);
+    return;
   }
 
   const h = /^\/wisp\/(?:([^/]+)\/)?h$/.exec(url.pathname);
@@ -316,11 +403,32 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
     return res.end(body);
   }
+  // Roblox performance samples from the player's ?perf=1 overlay, for testing on real devices. Off
+  // unless ROBLOX_PERF_LOG=1; appends one JSON line per sample to DATA_DIR/roblox-perf.log.
+  if (url.pathname === '/wisp/roblox-perf' && req.method === 'POST' && process.env.ROBLOX_PERF_LOG === '1') {
+    let body = '';
+    req.on('data', (c) => { if ((body += c).length > 16384) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const line = JSON.stringify({ t: new Date().toISOString(), ...JSON.parse(body) });
+        appendFileSync(join(DATA_DIR, 'roblox-perf.log'), line + '\n');
+      } catch {}
+      res.writeHead(204).end();
+    });
+    return;
+  }
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, relay: '/wisp/', key: !!RELAY_KEY }));
   }
+  // A folder asked for without its trailing slash (…/base, …/roblox-test): send the browser to the folder,
+  // so the page's relative links resolve inside it.
+  if (SERVE_STATIC && (req.method === 'GET' || req.method === 'HEAD') && !url.pathname.endsWith('/') && (url.pathname + '/' === BASE_PATH || (url.pathname.startsWith(BASE_PATH) && existsSync(join(DIST, decodeURIComponent(url.pathname.slice(BASE_PATH.length)), 'index.html'))))) {
+    res.writeHead(301, { location: url.pathname + '/' + url.search });
+    return res.end();
+  }
   if (!SERVE_STATIC || (req.method !== 'GET' && req.method !== 'HEAD') || !url.pathname.startsWith(BASE_PATH)) {
+    if (process.env.ROBLOX_PERF_LOG === '1') console.log('404', req.method, url.pathname);
     res.writeHead(404, { 'content-type': 'text/plain' });
     return res.end('Not found');
   }
@@ -328,6 +436,7 @@ const server = http.createServer((req, res) => {
   if (path.endsWith('/')) path += 'index.html';
   const file = normalize(join(DIST, path));
   if (file.startsWith(DIST) && sendFile(req, res, file)) return;
+  if (process.env.ROBLOX_PERF_LOG === '1') console.log('404', req.method, url.pathname);
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('Not found');
 });

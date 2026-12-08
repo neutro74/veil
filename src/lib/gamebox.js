@@ -59,15 +59,15 @@ export const GAMES = [
 // Modern WASM/JS ports mirrored under public/play/g/. The play service worker gives these the
 // cross-origin isolation some engines need; their files are served from Veil, not from a third party.
 const WEB_PORTS = [
-  { id: 'superflight', title: 'Superflight', appid: 508350, cover: 'covers/superflight.jpg', hero: 'covers/superflight-hero.jpg', year: 2017, kind: 'Arcade', port: 'WASM port', web: 'play/g/superflight/', coi: false, about: 'Wingsuit flying through procedural canyons: one life, one score, and a lot of near misses.' },
+  { id: 'superflight', title: 'Superflight', appid: 732430, year: 2017, kind: 'Arcade', port: 'WASM port', web: 'play/g/superflight/', coi: false, about: 'Wingsuit flying through procedural canyons: one life, one score, and a lot of near misses.' },
   { id: 'baldi-birthday', title: "Baldi's Basics: Birthday Bash", appid: 1717520, cover: 'covers/baldi-birthday.jpg', hero: 'covers/baldi-birthday-hero.jpg', year: 2018, kind: 'Horror', port: 'Unity WebGL', web: 'play/g/baldi-birthday/', coi: false, about: 'Collect the notebooks and survive Baldi’s school in the Birthday Bash fan game.' },
-  { id: 'papersplease', title: 'Papers, Please', appid: 233980, year: 2013, kind: 'Puzzle', port: 'WASM port', web: 'play/g/papersplease/', coi: false, about: 'Inspect passports at the Grestin border. The rules keep changing, and the queue never ends.' },
+  { id: 'papersplease', title: 'Papers, Please', appid: 239030, year: 2013, kind: 'Puzzle', port: 'WASM port', web: 'play/g/papersplease/', coi: false, about: 'Inspect passports at the Grestin border. The rules keep changing, and the queue never ends.' },
   { id: 'toasterball', title: 'Toasterball', appid: 1142810, year: 2021, kind: 'Sports', port: 'Unity WebGL', web: 'play/g/toasterball/play.html', coi: true, about: 'Toasters playing football: bounce, bump and score in local or online matches.' },
   { id: 'mindustry', title: 'Mindustry', appid: 1127400, year: 2019, kind: 'Strategy', port: 'TeaVM port', web: 'play/g/mindustry/', coi: false, about: 'Mine, conveyor and turret your way across Serpulo in the factory-building tower defense.' },
   { id: 'gstrike', title: 'CS 1.6: Global Strike', appid: 10, year: 2003, kind: 'Shooter', port: 'WebXash', web: 'play/g/gstrike/', coi: true, about: 'Counter-Strike 1.6 through the WebXash client. Add a WebXash server address to play; the client loads the game files from it.' },
   { id: 'rocketleague', title: 'Rocket League', appid: 252950, year: 2015, kind: 'Sports', port: 'Unreal WASM port', web: 'play/g/rocketleague/', coi: true, about: 'Cars playing soccer with rocket boost. This web port keeps the car physics and adds online matchmaking through its own relay.' },
   { id: 'webliero', title: 'WebLiero', year: 1998, kind: 'Arena', port: 'Browser port', web: 'play/g/webliero/', cover: 'covers/webliero.jpg', hero: 'covers/webliero-hero.jpg', about: 'The 1998 destructible-terrain duel, remade for the browser with live online rooms. Join a server, pick a weapon, and dig in.' },
-  { id: 'roblox', title: 'Roblox', year: 2006, kind: 'Platform', port: 'Roblox Web Play', web: 'games/roblox/', cover: 'covers/roblox.jpg', hero: 'covers/roblox-hero.jpg', direct: true, about: 'Roblox’s official Web Play beta: its own engine compiled to WebAssembly and rendered with WebGPU, signing in and joining through Veil’s Wisp relay. Roblox lists 6 GB RAM and a 4-core CPU as the floor; 4 GB Chromebooks are below it.' },
+  { id: 'roblox', title: 'Veilblox', year: 2006, kind: 'Roblox', port: 'Roblox’s own engine', cover: 'covers/roblox.jpg', hero: 'covers/roblox-hero.jpg', veilblox: true, about: 'Roblox, in Veil: search and charts, your friends and where they’re playing, your account and avatar, and servers. Games run on Roblox’s own engine, right here.' },
 ];
 GAMES.push(...WEB_PORTS);
 
@@ -113,9 +113,8 @@ export function logoOf(g) {
 export function playUrl(g) {
   const u = new URL('play/', BASE);
   const p = { game: g.id, name: g.title };
-  // Roblox Web Play has to be the top-level page: its engine needs cross-origin isolation, which a
-  // cross-origin frame cannot get from the player. The card opens its own client tab.
-  if (g.direct) return new URL(g.web, BASE).href;
+  // Veilblox (Roblox) opens inside the Games Shard; on its own, a Roblox game uses this player too (play/?roblox=).
+  if (g.veilblox) return new URL('games/roblox/', BASE).href;
   if (g.web) {
     // A self-hosted web port: public/play/ frames it same-origin. No proxy, so its own WebSockets,
     // WebAssembly and workers behave exactly as they do when the game is opened directly.
