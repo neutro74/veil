@@ -7,7 +7,9 @@
   // Nothing here ever opens a tab: if the frame can't be isolated, it is retried in place, then explained.
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
-  import { asset } from '../../lib/engines.js';
+  import { asset, wispUrl } from '../../lib/engines.js';
+  import { account } from '../../lib/account.svelte.js';
+  import { settings } from '../../lib/state.svelte.js';
   import { Maximize, LogOut } from '@lucide/svelte';
   import { newTab } from '../../lib/tabs.svelte.js';
   import { go } from '../../lib/shards.js';
@@ -20,6 +22,26 @@
   let stage = $state();
   let game = $state(null); // { src, name, icon, status, progress, ready }
   let homeReady = $state(false);
+
+  // Veilblox reaches Roblox through Veil's relay with Veil's key, which it reads from this origin's storage when
+  // its page loads. The home frame stays loaded the whole time, so signing in or changing the relay or key in
+  // Settings reloads it (not during a game); Veil writes its settings a moment after they change.
+  const relay = $derived((account.status, settings.wisp, settings.wispKey, wispUrl()));
+  let loadedRelay = null;
+  let reloadTimer;
+  $effect(() => {
+    const now = relay;
+    if (loadedRelay === null) return void (loadedRelay = now);
+    if (now === loadedRelay || game) return;
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      loadedRelay = now;
+      try {
+        home?.contentWindow?.location.reload();
+      } catch {}
+    }, 600);
+    return () => clearTimeout(reloadTimer);
+  });
 
   // The player's worker answers even its frame's first request, so that it arrives isolated.
   let workerReady = null;

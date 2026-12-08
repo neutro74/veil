@@ -29,7 +29,6 @@ import { MEDIA_DIR, DATA_DIR, q } from './store.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { upgradeLive } from './live.mjs';
-import { WebSocket, WebSocketServer } from 'ws';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EMOTICONS = join(root, 'server', 'emoticons');
@@ -93,65 +92,6 @@ const relayOverHttp = httpRelay({ origins: ORIGINS });
 
 const corsFor = (req) => ({ 'access-control-allow-origin': req.headers.origin || '*', vary: 'Origin' });
 
-// WebLiero's client hard-codes its public API and peer-relay origins, and its API sends no CORS header.
-// These two same-origin routes let the mirrored client use them from Veil; nothing else is proxied.
-const WL_ROOT = '/play/g/webliero/';
-function wlRead(req, limit = 4 << 20) {
-  return new Promise((resolve, reject) => {
-    const parts = [];
-    let n = 0;
-    req.on('data', (b) => {
-      n += b.length;
-      if (n > limit) return reject(Object.assign(new Error('too large'), { status: 413 })), req.destroy();
-      parts.push(b);
-    });
-    req.on('end', () => resolve(Buffer.concat(parts)));
-    req.on('error', reject);
-  });
-}
-async function wlApi(req, res, url) {
-  const rest = url.pathname.slice((WL_ROOT + 'api/').length);
-  const target = new URL(rest + url.search, 'https://api.webliero.com/');
-  const headers = {
-    origin: 'https://www.webliero.com',
-    referer: 'https://www.webliero.com/',
-    'user-agent': req.headers['user-agent'] || 'Mozilla/5.0',
-  };
-  for (const k of ['content-type', 'authorization', 'accept', 'accept-language']) if (req.headers[k]) headers[k] = req.headers[k];
-  let body;
-  if (req.method !== 'GET' && req.method !== 'HEAD') body = await wlRead(req);
-  const r = await fetch(target, { method: req.method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(30000) });
-  const out = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
-  for (const k of ['content-type', 'etag', 'last-modified']) if (r.headers.get(k)) out[k] = r.headers.get(k);
-  const data = Buffer.from(await r.arrayBuffer());
-  res.writeHead(r.status, out);
-  res.end(req.method === 'HEAD' ? undefined : data);
-}
-const wlSockets = new WebSocketServer({ noServer: true });
-function wlSocket(req, socket, head) {
-  const url = new URL(req.url, 'http://x');
-  const rest = url.pathname.slice((WL_ROOT + 'p2p/').length);
-  const target = new WebSocket('wss://p2p.webliero.com/' + rest + url.search, {
-    headers: { origin: 'https://www.webliero.com', 'user-agent': req.headers['user-agent'] || 'Mozilla/5.0' },
-    handshakeTimeout: 15000,
-  });
-  const queue = [];
-  wlSockets.handleUpgrade(req, socket, head, (client) => {
-    const send = (d, binary) => { if (client.readyState === WebSocket.OPEN) client.send(d, { binary }); };
-    client.on('message', (d, binary) => {
-      if (target.readyState === WebSocket.OPEN) target.send(d, { binary });
-      else if (target.readyState === WebSocket.CONNECTING) queue.push([d, binary]);
-    });
-    target.on('open', () => { for (const [d, binary] of queue.splice(0)) target.send(d, { binary }); });
-    target.on('message', (d, binary) => send(d, binary));
-    const close = (code, reason) => { try { client.close(code, reason); } catch {} try { target.close(code, reason); } catch {} };
-    client.on('close', (code, reason) => close(code, reason));
-    target.on('close', (code, reason) => close(code, reason));
-    client.on('error', () => close(1011, ''));
-    target.on('error', () => close(1011, ''));
-  });
-}
-
 // The newest .ROBLOSECURITY in a Firefox profile, read from a temporary copy (Firefox keeps the file locked)
 // that is deleted straight after.
 function robloxTestCookie(profile) {
@@ -210,12 +150,6 @@ const server = http.createServer((req, res) => {
     res.on('finish', () => console.log('req', req.method, (req.url || '').split('?')[0].replace(/^\/wisp\/[^/]+\//, '/wisp/<key>/').slice(0, 120), res.statusCode, `${Date.now() - t0}ms`, String(req.headers['x-forwarded-for'] || '').slice(0, 24)));
   }
   const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith(WL_ROOT + 'api/')) {
-    return void wlApi(req, res, url).catch((e) => {
-      res.writeHead(e.status || 502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
-      res.end('upstream error');
-    });
-  }
 
   // Test instances only (ROBLOX_TEST_SESSION = a Firefox profile folder): hands the owner's Roblox session to
   // a signed-in Veil user, so a test device (a Chromebook) can play without signing in to Roblox. The cookie is
@@ -443,7 +377,6 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
-  if (url.pathname.startsWith(WL_ROOT + 'p2p/')) return wlSocket(req, socket, head);
   const live = /^\/wisp\/([^/]+)\/live$/.exec(url.pathname);
   if (live) {
     if (ORIGINS.length && !ORIGINS.includes(req.headers.origin)) return socket.destroy();

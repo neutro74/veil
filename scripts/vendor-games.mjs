@@ -1,8 +1,8 @@
 // Downloads the self-hosted games into public/games/ (and EmulatorJS into public/emulatorjs/).
 //
 // Everything large lives outside git: this script fetches the official Eaglercraft offline zips, the
-// Eaglercraft 1.6.4 modpack archives (extracting only the one self-contained offline HTML we ship), the
-// Skate 3 fan engine, EmulatorJS and its cores, and the ROMs for the emulated classics. Large HTML games
+// Eaglercraft 1.6.4 modpack archives (extracting only the one self-contained offline HTML we ship),
+// EmulatorJS and its cores, and the ROMs for the emulated classics. Large HTML games
 // are split into 8 MiB parts with a small loader, so the CDN never has to serve one giant file and the
 // player can show real download progress.
 //
@@ -75,26 +75,6 @@ const MODPACKS = [
   { id: 'mc-mod-lite', name: 'Minecraft 1.6.4 Lite', file: 'lite.zip', sha1: '48ebd7f997d8ace4ebcf547933b11dec1f43e198' },
   { id: 'mc-mod-vanilla', name: 'Minecraft 1.6.4 Vanilla', file: 'vanilla.zip', sha1: '6785d4d6326d76133fe8754360f21c5bc52d1f2c' },
 ];
-
-const SKATE = {
-  id: 'skate3',
-  name: 'Skate 3',
-  base: 'https://skate.aaddpp.lol/',
-  files: [
-    'index.html',
-    'main.js',
-    'frontend.js',
-    'touch.js',
-    'net.js',
-    'mods.js',
-    'host.js',
-    'pack.js',
-    'config.json',
-    'manifest.json',
-    'pkg/skate3rust.js',
-    'pkg/skate3rust_bg.wasm',
-  ],
-};
 
 const EJS_FILES = [
   'loader.js',
@@ -221,12 +201,23 @@ function loaderHtml(name, total, parts) {
   const post = (m) => { try { if (parent !== window) parent.postMessage(m, '*'); } catch {} };
   let done = 0;
   const fail = (e) => { document.body.classList.add('failed'); $('e').textContent = e.message || String(e); };
+  // A part can fail now and then (a mirror resets the transfer); one lost part must not end the whole load.
+  const part = async (i) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
+        if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
+        return await r.blob();
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await new Promise((res) => setTimeout(res, 700 * attempt));
+      }
+    }
+  };
   (async () => {
     const chunks = [];
     for (let i = 0; i < PARTS; i++) {
-      const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: 'force-cache' });
-      if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
-      const b = await r.blob();
+      const b = await part(i);
       done += b.size;
       chunks.push(b);
       const pct = Math.min(99, Math.floor((done / TOTAL) * 100));
@@ -269,6 +260,8 @@ async function installEagler(g) {
   if (!force && existsSync(meta)) {
     const m = JSON.parse(readFileSync(meta, 'utf8'));
     if (m.bytes && existsSync(join(dir, 'part-000'))) {
+      // The loader page comes from this script, not the game: keep it current on every run.
+      writeFileSync(join(dir, 'index.html'), loaderHtml(g.name, m.bytes, m.parts));
       console.log(`  ${g.id}: up to date`);
       return;
     }
@@ -292,6 +285,8 @@ async function installModpack(g) {
   const dir = join(OUT, g.id);
   const meta = join(dir, 'meta.json');
   if (!force && existsSync(meta) && existsSync(join(dir, 'part-000'))) {
+    const m = JSON.parse(readFileSync(meta, 'utf8'));
+    if (m.bytes && m.parts) writeFileSync(join(dir, 'index.html'), loaderHtml(g.name, m.bytes, m.parts));
     console.log(`  ${g.id}: up to date`);
     return;
   }
@@ -319,147 +314,6 @@ async function installModpack(g) {
   installChunked({ ...g, url: `https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/${g.file}` }, html);
 }
 
-// Veil presents the page as Skate 3, not as a fan-game notice screen. Strip the upstream boot disclaimer and
-// the "fan game" labels; the game's own menus stay. Runs after every vendor/re-split, so a rebuild keeps it.
-function stripSkateNotices(dir) {
-  const edit = (name, fn) => {
-    const p = join(dir, name);
-    if (existsSync(p)) writeFileSync(p, fn(readFileSync(p, 'utf8')));
-  };
-  edit('index.html', (s) =>
-    s
-      .replace('skate. 3 Rust Engine — an unofficial fan game. Not made by EA.', 'skate. 3 — Rust and WebGPU in the browser.')
-      .replace('<title>skate. 3 — Fan Game</title>', '<title>skate. 3</title>')
-      .replace('<span class="ld-brand-tag">FAN GAME</span>', '<span class="ld-brand-tag">WEBGPU</span>')
-      .replace("/* --- Fan game disclaimer (stands in for the original's boot notices) --- */", '/* --- Boot notice --- */'),
-  );
-  edit('frontend.js', (s) =>
-    s
-      .replace('// --- 1. Boot notice: the fan game disclaimer, in the spot where the original', '// --- 1. Boot notice, in the spot where the original')
-      .replace("text('THIS IS A FAN GAME',", "text('PORT CARVERTON',")
-      .replace(/body\.innerHTML = `[\s\S]*?`;/, 'body.innerHTML = `\n        <p>Skate 3 in your browser, on a Rust and WebGPU engine.</p>\n        <p>Settings are saved in this browser. Don\'t close the tab while the game is loading.</p>`;')
-      .replace("text('RUST ENGINE  ·  FAN GAME',", "text('RUST ENGINE  ·  WEBGPU',")
-      .replace(/legal\.append\(\s*document\.createTextNode\('Unofficial fan game[\s\S]*?contactLink\(\)\);/, "legal.append(\n        document.createTextNode('Contact: '),\n        contactLink());"),
-  );
-  edit('main.js', (s) => s.replace(/\n  'This is a fan game, not an EA release\.[^']*',/, ''));
-}
-
-async function installSkate() {
-  const dir = join(OUT, SKATE.id);
-  const meta = join(dir, 'meta.json');
-  const wasm = join(dir, 'pkg', 'skate3rust_bg.wasm');
-  const wasmParts = join(dir, 'pkg', 'wasm.part-000');
-  const kept = SKATE.files.filter((f) => f !== 'pkg/skate3rust_bg.wasm');
-  if (!force && existsSync(meta) && kept.every((f) => existsSync(join(dir, f))) && (existsSync(wasm) || existsSync(wasmParts))) {
-    console.log(`  ${SKATE.id}: up to date`);
-    return;
-  }
-  mkdirSync(dir, { recursive: true });
-  for (const f of SKATE.files) await download(new URL(f, SKATE.base).href, join(dir, f), { label: `skate3/${f}`, force });
-
-  // The engine wasm is 59 MiB, above a typical CDN's per-file cap. Split it and let a scoped service worker
-  // answer the engine's request for pkg/skate3rust_bg.wasm by assembling the parts.
-  let parts = 0;
-  if (!existsSync(wasm)) {
-    // An earlier run already split it; keep a rebuild's worker in step with the parts that are there.
-    while (existsSync(join(dir, 'pkg', `wasm.part-${String(parts).padStart(3, '0')}`))) parts++;
-  } else if (statSync(wasm).size > 20 * 1024 * 1024) {
-    const buf = readFileSync(wasm);
-    for (let i = 0; i < buf.length; i += PART) {
-      writeFileSync(join(dir, 'pkg', `wasm.part-${String(parts).padStart(3, '0')}`), buf.subarray(i, i + PART));
-      parts++;
-    }
-    rmSync(wasm, { force: true });
-  }
-  if (parts) {
-    writeFileSync(join(dir, 'wasm-sw.js'), `const PARTS = ${parts};
-// StaticDelivr will not serve binary files itself (it 301s them without a Location); on a published copy the
-// wasm parts come from raw.githubusercontent.com instead.
-const GH = /^\\/gh\\/([^/]+)\\/([^/]+)\\/([^/]+)\\//.exec(location.pathname);
-const ROOT = GH ? '/gh/' + GH[1] + '/' + GH[2] + '/' + GH[3] + '/' : null;
-const RAW = location.hostname === 'cdn.staticdelivr.com' && ROOT ? 'https://raw.githubusercontent.com/' + GH[1] + '/' + GH[2] + '/' + GH[3] + '/' : null;
-async function part(i) {
-  const url = new URL('pkg/wasm.part-' + String(i).padStart(3, '0'), location.href);
-  let r = await fetch(url, { cache: 'force-cache' });
-  if (RAW && r.status === 301) {
-    const u = new URL(url);
-    r = await fetch(RAW + u.pathname.slice(ROOT.length) + u.search, { credentials: 'omit' });
-  }
-  return r;
-}
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', (e) => {
-  const u = new URL(e.request.url);
-  if (!u.pathname.endsWith('/pkg/skate3rust_bg.wasm')) return;
-  e.respondWith((async () => {
-    const chunks = [];
-    for (let i = 0; i < PARTS; i++) {
-      const r = await part(i);
-      if (!r.ok) return new Response('wasm part ' + i + ': HTTP ' + r.status, { status: 502 });
-      chunks.push(await r.blob());
-    }
-    return new Response(new Blob(chunks, { type: 'application/wasm' }), {
-      headers: { 'content-type': 'application/wasm', 'cache-control': 'public, max-age=31536000, immutable' },
-    });
-  })());
-});
-`);
-  }
-
-  // The live site's three donation links are not part of the game. And when the wasm is split, the module
-  // script waits for the worker so the engine's first wasm request is already intercepted.
-  const indexPath = join(dir, 'index.html');
-  let html = readFileSync(indexPath, 'utf8');
-  html = html.replace(/<a id="(?:discord|donate|coffee)"[\s\S]*?<\/a>\n?/g, '');
-  const main = html.match(/<script type="module" src="(\.\/main\.js[^"]*)"><\/script>/);
-  if (parts && main) {
-    html = html.replace(
-      main[0],
-      `<script>
-(async () => {
-  try { localStorage.setItem('skate3-source-origin', new URL('.', location.href).href.replace(/\\/$/, '')); } catch {}
-  try {
-    if (!localStorage.getItem('skate3-lite')) {
-      const low = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
-        || (navigator.deviceMemory && navigator.deviceMemory <= 4)
-        || matchMedia('(pointer: coarse)').matches;
-      if (low) localStorage.setItem('skate3-lite', 'on');
-    }
-  } catch {}
-  try {
-    await navigator.serviceWorker.register('wasm-sw.js', { scope: './' });
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
-      await new Promise((resolve) => {
-        const t = setTimeout(resolve, 2000);
-        navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); resolve(); }, { once: true });
-      });
-    }
-  } catch (e) {
-    console.warn('skate: wasm service worker', e);
-  }
-  const s = document.createElement('script');
-  s.type = 'module';
-  s.src = ${JSON.stringify(main[1])};
-  document.body.append(s);
-})();
-</script>`,
-    );
-  }
-  writeFileSync(indexPath, html);
-  // The live site's manifest.json is a list of that user's custom characters, not game data. Keeping it
-  // makes the engine look for files this install does not have. The pack supplies the real file list.
-  writeFileSync(join(dir, 'manifest.json'), '[]\n');
-  stripSkateNotices(dir);
-
-  writeFileSync(
-    join(dir, 'meta.json'),
-    JSON.stringify({ id: SKATE.id, name: SKATE.name, source: SKATE.base, wasmParts: parts, built: Date.now() }, null, 1),
-  );
-  console.log(`  ${SKATE.id}: engine staged${parts ? ` (wasm in ${parts} parts)` : ''}`);
-}
-
 function emuHtml(g, romPath, romParts = 0, romBytes = 0) {
   const config = `window.EJS_player = '#game';
 window.EJS_core = ${JSON.stringify(g.system)};
@@ -477,10 +331,21 @@ window.EJS_disableDatabases = false;`;
   const PARTS = ${romParts}, TOTAL = ${romBytes};
   const chunks = [];
   let done = 0;
+  // A part can fail now and then (a mirror resets the transfer); retry it rather than end the load.
+  const part = async (i) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = await fetch(${JSON.stringify(romPath)} + '.part-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
+        if (!r.ok) throw new Error('ROM part ' + i + ': HTTP ' + r.status);
+        return await r.blob();
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await new Promise((res) => setTimeout(res, 700 * attempt));
+      }
+    }
+  };
   for (let i = 0; i < PARTS; i++) {
-    const r = await fetch(${JSON.stringify(romPath)} + '.part-' + String(i).padStart(3, '0'), { cache: 'force-cache' });
-    if (!r.ok) throw new Error('ROM part ' + i + ': HTTP ' + r.status);
-    const b = await r.blob();
+    const b = await part(i);
     chunks.push(b);
     done += b.size;
     try { parent.postMessage({ veil: 'game-progress', done, total: TOTAL }, '*'); } catch {}
@@ -538,6 +403,9 @@ async function installEmulated(g) {
   const part0 = `${romOut}.part-000`;
   const meta = join(dir, 'meta.json');
   if (!force && existsSync(meta) && existsSync(join(dir, 'index.html')) && (existsSync(romOut) || existsSync(part0))) {
+    // The wrapper page comes from this script: keep it current on every run.
+    const m = JSON.parse(readFileSync(meta, 'utf8'));
+    writeFileSync(join(dir, 'index.html'), emuHtml(g, romRel, m.romParts || 0, m.romBytes || 0));
     console.log(`  ${g.id}: up to date`);
     return;
   }
@@ -607,9 +475,6 @@ async function installEmulated(g) {
     console.log('vendor-games: Eaglercraft 1.6.4 modpacks');
     for (const g of MODPACKS) if (!only || only === g.id) await installModpack(g);
   }
-
-  console.log('vendor-games: Skate 3');
-  if (!only || only === SKATE.id) await installSkate();
 
   console.log('vendor-games: emulated classics');
   for (const g of EMU) if (!only || only === g.id) await installEmulated(g);

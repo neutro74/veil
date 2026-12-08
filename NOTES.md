@@ -361,3 +361,55 @@ the engine (so a rebuild keeps it): the page title/meta and loading tag are neut
 `RUST ENGINE · WEBGPU`, the legal footer keeps only the contact, and the loading tip no longer calls it a fan
 game. The card is `Web port` with no "fan-made"/"not EA" sentence. The engine is still the open-source
 SK8-ENGINE and the data is the player's Skate 3 copy; `Black Box Park` is a level name and was left alone.
+
+## v0.58: flaky GitHub raw, Veilblox relay key (2026-12-08)
+
+**Games failing to load (Minecraft, Skate 3, chunked ROMs, anything split into parts).** raw.githubusercontent.com
+now and then resets a transfer: about 1 in 40 files from a plain page, and 2 of 8 fresh Minecraft loads failed on
+v0.57 (`ERR_CONNECTION_RESET` on one 8 MiB part). Nothing retried, so one lost part ended the whole load
+("Failed to fetch"). The more parts, the likelier: 26.3 has 10, the modpacks more, Skate's wasm 8.
+
+- Every StaticDelivr fallback now goes through `mirrored()`: raw, raw again, then jsDelivr's copy of the same tag
+  (`cdn.jsdelivr.net/gh/<user>/<repo>@<tag>/`). The body is read in full inside the retry (a reset can come
+  mid-transfer); files over 48 MiB stream instead. In: `scripts/templates/sw.js` (root), `public/play/sw.js`,
+  Skate's `wasm-sw.js` (`writeSkateWorker` in `scripts/vendor-games.mjs`), the Roblox player `sw.js` (patch).
+  jsDelivr serves GitHub files up to 20 MB, so Roblox's 32 MiB wasm parts only get the two raw tries.
+- The Eaglercraft loader and the chunked-ROM wrapper retry each part 4 times. These pages, and Skate's worker, are
+  now rewritten on every vendor run (they used to be written only on a fresh install, so fixes never shipped).
+- Verified with a simulated published copy (Playwright routes: StaticDelivr 301s for binaries, raw resetting 35% of
+  transfers, jsDelivr): MC 26.3/1.5.2/Vanilla modpack, Skate's 61,186,862-byte wasm and OoT's 4-part ROM all loaded
+  in two rounds; 25 resets absorbed, 10 jsDelivr fallbacks.
+
+**Veilblox "Couldn't reach Roblox through the Wisp server".** The relay was fine (valid key: Wisp handshake in
+~270 ms over the public Funnel; HTTPS carry fine). Veilblox only read `shroud:auth`, but Veil's relay key is
+`getKey() || settings.wispKey`, and its relay can be `settings.wisp`. With Veil on a Settings key (or a custom
+relay) Veilblox connected with no key and got 401 on both transports. `settings.js` now reads `shroud:settings`
+like Veil's `wispUrl()`; `veil-socket.js` treats every Veil relay host as carry-able, and the player's workers get
+the relay host from the page (`setCarried(on, wispUrl)`). `Veilblox.svelte` reloads its home frame when Veil's
+relay URL/key changes (sign-in, Settings), but not during a game. Verified: Settings key over WebSocket, with
+WebSockets stalled (HTTPS carry), a custom relay address, and the player's join check on both transports.
+
+**Testing from this machine:** `homelab.tail40e4e3.ts.net` resolves to the tailnet address (100.x), and Chromium's
+Local Network Access then blocks the CDN page's requests to it. Launch Chromium with
+`--host-resolver-rules=MAP homelab.tail40e4e3.ts.net 199.38.181.54` (a public Funnel address,
+`dig @1.1.1.1`) to test the way a school Chromebook reaches the relay.
+
+Skate 3's data host (`gamedata.xposed.wtf`) and its pack probing were fine; the game reaches its start screen in
+~18 s on first visit (about 12 s of that is opening the seven packs).
+
+## Removed: Skate 3 and WebLiero (2026-12-08)
+
+Veil's catalog keeps only the real games (original code or files, even on a rebuilt engine or an unofficial
+web port). Two were remakes and are gone:
+
+- **Skate 3**: a fan engine written from scratch (`SK8-ENGINE/skate-3-rust-engine`) that borrowed the game's
+  maps and art. Removed from `src/lib/gamebox.js`, the Games Shard lists, `scripts/vendor-games.mjs` (the
+  install, the wasm-assembling worker and the notice-stripping) and `public/covers/`.
+- **WebLiero**: a clone of Liero by its own description. Removed the mirror (`public/play/g/webliero/`), its
+  covers, and the same-origin API and peer-relay proxy in `server/index.mjs` (`/play/g/webliero/api|p2p`).
+
+Descriptions were checked against the builds. The 1.6.4 modpacks' mod lists come from each archive's
+`javascript_web/classes.js.map` (archive.org item `eagler-modpack-1.6.4-first-snapshot`): "Vanilla" carries
+NEI, Inventory Tweaks and Damage Indicators; Magic has no Ars Magica. Half-Life, Opposing Force and Blue Shift
+are labelled Xash3D, Deltarune its Butterscotch runner, Rocket League an unofficial port (it ships the game's
+own TAGame packages and maps).
