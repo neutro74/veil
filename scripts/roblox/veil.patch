@@ -25,10 +25,10 @@ index 5ee2d2a..e52d54d 100644
  		<script type="module" src="js/browser.js"></script>
 diff --git a/src/css/vb.css b/src/css/vb.css
 new file mode 100644
-index 0000000..ccdba13
+index 0000000..e40fc0e
 --- /dev/null
 +++ b/src/css/vb.css
-@@ -0,0 +1,2582 @@
+@@ -0,0 +1,2644 @@
 +/* Veilblox: Veil's look. The tokens are Veil's (src/app.css in Veil); inside Veil, veil-theme.js copies Veil's
 +   live theme onto <html>, so every colour, the font and the motion setting follow it, light themes included. */
 +@font-face {
@@ -2610,6 +2610,68 @@ index 0000000..ccdba13
 +	.user-chip span {
 +		display: none;
 +	}
++}
++
++/* A switch row (Settings > Veil WaX). */
++.toggle {
++	display: flex;
++	align-items: center;
++	justify-content: space-between;
++	gap: 16px;
++	cursor: pointer;
++}
++.toggle > span {
++	display: grid;
++	gap: 4px;
++}
++.toggle b {
++	font-size: 13.5px;
++	font-weight: 500;
++}
++.beta {
++	margin-left: 4px;
++	padding: 1px 7px;
++	border-radius: 99px;
++	border: 1px solid var(--line);
++	color: var(--muted);
++	font-size: 11px;
++	font-weight: 500;
++	vertical-align: 1px;
++}
++.toggle input[role="switch"] {
++	flex: none;
++	position: relative;
++	width: 36px;
++	height: 21px;
++	margin: 0;
++	border-radius: 99px;
++	background: var(--surface2);
++	border: 1px solid var(--line);
++	appearance: none;
++	cursor: pointer;
++	transition: background var(--t-fast), border-color var(--t-fast);
++}
++.toggle input[role="switch"]::after {
++	content: "";
++	position: absolute;
++	top: 2px;
++	left: 2px;
++	width: 15px;
++	height: 15px;
++	border-radius: 50%;
++	background: var(--muted);
++	transition: transform var(--t) var(--spring, ease), background var(--t-fast);
++}
++.toggle input[role="switch"]:checked {
++	background: var(--text);
++	border-color: transparent;
++}
++.toggle input[role="switch"]:checked::after {
++	transform: translateX(15px);
++	background: var(--bg);
++}
++.toggle input[role="switch"]:focus-visible {
++	box-shadow: 0 0 0 3px var(--accent-soft);
 +}
 diff --git a/src/css/veilblox.css b/src/css/veilblox.css
 new file mode 100644
@@ -6312,10 +6374,27 @@ index c32f26e..7e83b36 100644
  	}
  }
 diff --git a/src/js/lib/robloxnet.js b/src/js/lib/robloxnet.js
-index c60e7ea..f6e479a 100644
+index c60e7ea..b6ff15d 100644
 --- a/src/js/lib/robloxnet.js
 +++ b/src/js/lib/robloxnet.js
-@@ -129,6 +129,14 @@ const json = (status, obj, extra = []) => ({
+@@ -93,6 +93,16 @@ export function buildGameFqdn(joinScript) {
+ 	return `${token}-${hexWidth(machine, 8)}-${hexWidth(port, 4)}.${hexWidth(edge, 8)}.qdmux.roblox.com`;
+ }
+ 
++// Join statuses that describe the server asked for, not the client: still finding or starting one (0, 1), the
++// server has closed (5), it is full (6, and 22: full, with the client placed in its line). Asking again as another
++// client gets the same answer, so these don't count against an identity.
++const SERVER_ANSWERS = new Set([0, 1, 5, 6, 10, 22]);
++// A specific server (a friend's, or one picked from the list) that is full: wait this long in its line, then join
++// any server of the game instead. Popular games with small servers (Murder Mystery 2 holds 12) are nearly always
++// full, and without this the player sat at "Waiting for an available server" indefinitely.
++const FULL_SERVER_WAIT_MS = 15000;
++const FULL = new Set([6, 22]);
++
+ // Classifies a game join response: "usable" (a join script with an address the engine can use, or
+ // one webblox can rebuild), "pending" (Roblox is still finding a server) or "unusable".
+ function judgeJoin(res) {
+@@ -129,6 +139,14 @@ const json = (status, obj, extra = []) => ({
  
  const getHeader = (pairs, name) => pairs.find(([k]) => k === name)?.[1];
  
@@ -6330,7 +6409,7 @@ index c60e7ea..f6e479a 100644
  export class RobloxNet {
  	/**
  	 * @param {object} o
-@@ -136,7 +144,8 @@ export class RobloxNet {
+@@ -136,7 +154,8 @@ export class RobloxNet {
  	 * @param {import("./cookiejar.js").CookieJar & { save?: () => void }} o.jar
  	 * @param {object} [o.engine] pinned engine info: { version, clientVersionUpload, flags: { [app]: url } }
  	 * @param {object} [o.flagOverrides] fast flags to force on top of the pinned set
@@ -6340,7 +6419,7 @@ index c60e7ea..f6e479a 100644
  	 */
  	// timeout: how long one request may take (the player's asset downloads need the default).
  	// idleRefreshMs: after this long without traffic, reconnect to the Wisp server before the next
-@@ -150,7 +159,7 @@ export class RobloxNet {
+@@ -150,7 +169,7 @@ export class RobloxNet {
  		this.jar = jar;
  		this.engine = engine;
  		this.flagOverrides = flagOverrides;
@@ -6349,7 +6428,51 @@ index c60e7ea..f6e479a 100644
  		this.csrf = null;
  		this.flagCache = new Map();
  		this.onGameJoin = null; // diagnostics callback for every game join response
-@@ -267,8 +276,16 @@ export class RobloxNet {
+@@ -194,9 +213,19 @@ export class RobloxNet {
+ 		}
+ 
+ 		if (!isJoin) return this.sendWithCsrf(url, method, headers, body);
++		const original = { path: url.pathname, body };
+ 		let joinRewrite = false;
+ 		({ body, joinRewrite } = this.rewriteJoin(url, body));
+-		return this.joinGame(url, headers, body, joinRewrite, engineUa);
++		const res = await this.joinGame(url, headers, body, joinRewrite, engineUa);
++		if (!joinRewrite || !this.join?.gameId || this.join.done) return res;
++		// The chosen server is gone, or has stayed full: join any server of the same game.
++		const status = this.lastJoinStatus;
++		if (FULL.has(status)) this.join.fullSince ??= Date.now();
++		if (status !== 5 && !(FULL.has(status) && Date.now() - this.join.fullSince >= FULL_SERVER_WAIT_MS)) return res;
++		this.join.done = true;
++		this.onGameJoin?.({ path: url.pathname, httpStatus: res.status, status, note: status === 5 ? "that server has closed; joining another" : "that server stayed full; joining another" });
++		url.pathname = original.path;
++		return this.joinGame(url, headers, original.body, false, engineUa);
+ 	}
+ 
+ 	// Roblox answers a POST without a valid token with 403 + a fresh x-csrf-token.
+@@ -220,17 +249,21 @@ export class RobloxNet {
+ 		const modes = this.joinIdentity ? [this.joinIdentity] : engineUa && /^Roblox\/Web\b/.test(engineUa) ? ["web", "darwin"] : ["darwin"];
+ 		const attempts = [];
+ 		let res = null;
++		let verdict = null;
+ 		for (const [i, mode] of modes.entries()) {
+ 			res = await this.sendWithCsrf(url, "POST", { ...headers, "rbx-user-agent": mode === "web" ? engineUa : "Roblox/Darwin" }, body);
+-			const verdict = judgeJoin(res);
++			verdict = judgeJoin(res);
+ 			attempts.push(`${mode}: HTTP ${res.status}${verdict.status !== null ? `, status ${verdict.status}` : ""}${verdict.message ? ` "${verdict.message}"` : ""}${verdict.status === 2 ? `, gameFqdn ${verdict.hasFqdn ? "sent" : "not sent"}` : ""}`);
+ 			if (verdict.kind === "usable") {
+ 				this.joinIdentity = mode;
+ 				break;
+ 			}
+ 			if (verdict.kind === "pending") break; // the engine polls again; try the same way next time
++			// Full, closed or still starting: the server's answer, the same for any client.
++			if (res.status === 200 && SERVER_ANSWERS.has(verdict.status)) break;
+ 			if (i < modes.length - 1) this.joinIdentity = modes[i + 1]; // this identity doesn't work here
+ 		}
++		this.lastJoinStatus = res.status === 200 ? verdict.status : null;
+ 		if (!res.body) {
+ 			this.onGameJoin?.({ path: url.pathname, httpStatus: res.status, note: "empty response", attempts });
+ 			return res;
+@@ -267,8 +300,16 @@ export class RobloxNet {
  		try {
  			const payload = JSON.parse(typeof body === "string" ? body : dec.decode(body));
  			if (payload.placeId !== undefined && String(payload.placeId) !== this.join.placeId) return { body, joinRewrite: false };
@@ -6369,7 +6492,7 @@ index c60e7ea..f6e479a 100644
  		} catch {
  			return { body, joinRewrite: false };
 diff --git a/src/js/lib/settings.js b/src/js/lib/settings.js
-index c0c8cf0..5847741 100644
+index c0c8cf0..4c4e41d 100644
 --- a/src/js/lib/settings.js
 +++ b/src/js/lib/settings.js
 @@ -3,10 +3,55 @@
@@ -6432,13 +6555,15 @@ index c0c8cf0..5847741 100644
  
  const DEFAULTS = Object.freeze({
  	wispUrl: DEFAULT_WISP,
-@@ -14,8 +59,13 @@ const DEFAULTS = Object.freeze({
+@@ -14,8 +59,15 @@ const DEFAULTS = Object.freeze({
  	// How the game itself (WebTransport to Roblox's game servers) connects:
  	// "auto" direct, falling back to the Wisp server | "direct" | "wisp" always through Wisp.
  	gameConnection: "auto",
 +	// Graphics load: "auto" picks from the device's cores and memory; "low" is for
 +	// Chromebooks (2 cores, 4 GB), "balanced" for mid-range laptops, "high" keeps Roblox's own.
 +	performance: "auto",
++	// Veil WaX: a script editor panel that Veil shows over a running game (Veilblox.svelte reads this).
++	wax: false,
  });
  
 +export const PERFORMANCE_MODES = ["auto", "low", "balanced", "high"];
@@ -6446,11 +6571,12 @@ index c0c8cf0..5847741 100644
  export const GAME_CONNECTIONS = ["auto", "direct", "wisp"];
  
  export function loadSettings() {
-@@ -23,6 +73,15 @@ export function loadSettings() {
+@@ -23,6 +75,16 @@ export function loadSettings() {
  		const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
  		const out = { ...DEFAULTS, ...(raw && typeof raw === "object" ? raw : {}) };
  		if (!GAME_CONNECTIONS.includes(out.gameConnection)) out.gameConnection = DEFAULTS.gameConnection;
 +		if (!PERFORMANCE_MODES.includes(out.performance)) out.performance = DEFAULTS.performance;
++		out.wax = out.wax === true;
 +		// Veil's own relay always goes with Veil's current session (a saved copy may carry an old key,
 +		// or none, from before signing in to Veil).
 +		try {
@@ -7969,10 +8095,10 @@ index 0000000..6b9621d
 +}
 diff --git a/src/js/vb/main.js b/src/js/vb/main.js
 new file mode 100644
-index 0000000..105f711
+index 0000000..4f43010
 --- /dev/null
 +++ b/src/js/vb/main.js
-@@ -0,0 +1,750 @@
+@@ -0,0 +1,761 @@
 +// Veilblox's entry: the Roblox connection, the account, and the shared pieces every page uses
 +// (toasts, sheets for sign-in, settings and purchases). app.js draws the shell and routes pages.
 +
@@ -8460,6 +8586,7 @@ index 0000000..105f711
 +	const perf = sel([["auto", "Automatic"], ["low", "Low (Chromebooks)"], ["balanced", "Balanced"], ["high", "High (Roblox's own)"]], settings.performance);
 +	const renderer = sel([["auto", "Automatic"], ["webgpu", "WebGPU"], ["webgl", "WebGL 2"]], settings.renderer);
 +	const conn = sel([["auto", "Automatic"], ["direct", "Direct"], ["wisp", "Through the Wisp server"]], settings.gameConnection);
++	const wax = h("input", { type: "checkbox", role: "switch" });
 +	const account = h("div.settings-account");
 +	const engine = h("p.muted.small", "…");
 +	fetch(new URL("player/engine.json", BASE), { cache: "no-cache" })
@@ -8491,6 +8618,15 @@ index 0000000..105f711
 +			field("Game connection", conn, "Direct is fastest; the Wisp server works on networks that block it."),
 +		),
 +		h("section", h("h3", "Connection"), field("Wisp server", h("div.row", wisp, test), null), result),
++		h(
++			"section",
++			h("h3", "Veil WaX"),
++			h(
++				"label.toggle",
++				h("span", h("b", "Enable Veil WaX ", h("span.beta", "Beta")), h("span.field-hint", "A script editor with the assistant, opened over a game with Ctrl+Shift+X. Scripts don't run in games.")),
++				wax,
++			),
++		),
 +		h("section", h("h3", "About"), engine),
 +		h("div.sheet-actions", h("button.btn.ghost", { type: "button", onclick: () => s.close() }, "Cancel"), save),
 +	);
@@ -8499,7 +8635,7 @@ index 0000000..105f711
 +		const wispUrl = normalizeWispUrl(wisp.value);
 +		if (!wispUrl) return void (result.textContent = "Enter a ws:// or wss:// address.");
 +		const changed = wispUrl !== settings.wispUrl;
-+		settings = saveSettings({ wispUrl, renderer: renderer.value, gameConnection: conn.value, performance: perf.value });
++		settings = saveSettings({ wispUrl, renderer: renderer.value, gameConnection: conn.value, performance: perf.value, wax: wax.checked });
 +		s.close();
 +		notice("Settings saved.");
 +		if (changed) {
@@ -8514,6 +8650,7 @@ index 0000000..105f711
 +			perf.value = settings.performance;
 +			renderer.value = settings.renderer;
 +			conn.value = settings.gameConnection;
++			wax.checked = settings.wax;
 +			result.textContent = "";
 +			const u = ctx.user;
 +			account.replaceChildren(

@@ -8,7 +8,12 @@ User=shroud
 # Node 22 for its built-in SQLite, installed beside the system Node (tools/deploy-pi.sh).
 ExecStart=/opt/shroud-node/bin/node --disable-warning=ExperimentalWarning --max-http-header-size=81920 /opt/shroud/server/index.mjs
 Environment=PORT=8790 HOST=127.0.0.1 TRUST_PROXY=1 STATIC=0 NODE_ENV=production
-Environment=ORIGINS=https://cdn.staticdelivr.com
+Environment=ORIGINS=https://cdn.staticdelivr.com,https://homelab.tail40e4e3.ts.net:8443,https://homelab.tail40e4e3.ts.net
+# WaX fallback runner (/wax/run): the Luau toolchain and its Python helpers live outside /home,
+# and the runner patches the served engine in place, so that one directory must be writable.
+Environment=WAX_ROOT=/opt/shroud/wax
+Environment=WAX_CACHE=/var/lib/shroud/wax-cache
+ReadWritePaths=/opt/shroud/dist/engine/a18wax
 # Where providers send people back after linking an account.
 Environment=PUBLIC_URL=https://homelab.tail40e4e3.ts.net
 # RELAY_KEY, DEEPSEEK_API_KEY and optional <PROVIDER>_CLIENT_ID/_SECRET live here, readable by root only
@@ -28,7 +33,7 @@ PrivateDevices=yes
 ProtectControlGroups=yes
 # AF_NETLINK lets bubblewrap set up the sandbox's empty network.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-MemoryMax=512M
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

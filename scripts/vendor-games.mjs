@@ -10,6 +10,7 @@
 // Usage: node scripts/vendor-games.mjs [--only=<id>] [--no-modpacks] [--force]
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync, createReadStream, createWriteStream, readdirSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,18 +166,25 @@ function unzipEntry(zip, entry) {
 
 const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function loaderHtml(name, total, parts) {
+// The game HTML is stored raw-deflated and split into parts (z-000, z-001, ...). School filters read downloads:
+// a part that was plain Eaglercraft HTML (served by GitHub as text/plain) was recognised and blocked. Deflated,
+// a part has no header and no readable text, and the download is 25-60% smaller. The loader names no game
+// either; Veil's player shows the name. Each part's size is checked, so a filter's block page in its place is
+// reported as such instead of breaking the game.
+const FORMAT = 'z1';
+const partName = (i) => `z-${String(i).padStart(3, '0')}`;
+
+function loaderHtml(total, sizes) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escHtml(name)}</title>
+<title>Loading</title>
 <style>
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #0b0c10; color: #e9e9f1; font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
   #w { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
-  #n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   #t { width: min(320px, 70vw); height: 4px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
   #b { display: block; width: 0; height: 100%; border-radius: inherit; background: #e9e9f1; transition: width .2s ease; }
   #p { color: #9c9eb0; font-variant-numeric: tabular-nums; }
@@ -187,48 +195,55 @@ function loaderHtml(name, total, parts) {
 </head>
 <body>
 <div id="w">
-  <div id="n">${escHtml(name)}</div>
   <div id="t"><i id="b"></i></div>
   <div id="p">0%</div>
   <div id="e"></div>
 </div>
 <script>
 (() => {
-  const NAME = ${JSON.stringify(name)};
-  const PARTS = ${parts};
+  const SIZES = ${JSON.stringify(sizes)};
+  const PACKED = SIZES.reduce((a, b) => a + b, 0);
   const TOTAL = ${total};
   const $ = (id) => document.getElementById(id);
   const post = (m) => { try { if (parent !== window) parent.postMessage(m, '*'); } catch {} };
   let done = 0;
   const fail = (e) => { document.body.classList.add('failed'); $('e').textContent = e.message || String(e); };
+  const BLOCKED = 'Part of the game came back changed, so the network you are on (a school or work filter) is most likely blocking the download. Try again later or on another network.';
   // A part can fail now and then (a mirror resets the transfer); one lost part must not end the whole load.
   const part = async (i) => {
+    let changed = false;
     for (let attempt = 1; ; attempt++) {
       try {
-        const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
-        if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
-        return await r.blob();
+        const r = await fetch('z-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
+        if (!r.ok) throw new Error('Download failed (part ' + (i + 1) + ', HTTP ' + r.status + ').');
+        const b = await r.blob();
+        if (b.size === SIZES[i]) return b;
+        changed = true;
+        throw new Error(BLOCKED);
       } catch (e) {
-        if (attempt >= 4) throw e;
+        if (attempt >= 4) throw changed ? new Error(BLOCKED) : e;
         await new Promise((res) => setTimeout(res, 700 * attempt));
       }
     }
   };
   (async () => {
+    if (typeof DecompressionStream !== 'function') throw new Error('This browser is too old to open this game. Update Chrome and try again.');
     const chunks = [];
-    for (let i = 0; i < PARTS; i++) {
+    for (let i = 0; i < SIZES.length; i++) {
       const b = await part(i);
       done += b.size;
       chunks.push(b);
-      const pct = Math.min(99, Math.floor((done / TOTAL) * 100));
+      const pct = Math.min(99, Math.floor((done / PACKED) * 100));
       $('b').style.width = pct + '%';
       $('p').textContent = pct + '%';
-      post({ veil: 'game-progress', done, total: TOTAL });
+      post({ veil: 'game-progress', done, total: PACKED });
     }
+    const html = await new Response(new Blob(chunks).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    if (html.size !== TOTAL) throw new Error(BLOCKED);
     post({ veil: 'game-ready' });
     $('b').style.width = '100%';
     $('p').textContent = '100%';
-    location.replace(URL.createObjectURL(new Blob(chunks, { type: 'text/html' })));
+    location.replace(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
   })().catch(fail);
 })();
 </script>
@@ -241,31 +256,36 @@ function installChunked(g, html) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const buf = Buffer.isBuffer(html) ? html : Buffer.from(html);
-  let parts = 0;
-  for (let i = 0; i < buf.length; i += PART) {
-    writeFileSync(join(dir, `part-${String(parts).padStart(3, '0')}`), buf.subarray(i, i + PART));
-    parts++;
+  const packed = deflateRawSync(buf, { level: 9 });
+  const sizes = [];
+  for (let i = 0; i < packed.length; i += PART) {
+    const slice = packed.subarray(i, i + PART);
+    writeFileSync(join(dir, partName(sizes.length)), slice);
+    sizes.push(slice.length);
   }
-  writeFileSync(join(dir, 'index.html'), loaderHtml(g.name, buf.length, parts));
+  writeFileSync(join(dir, 'index.html'), loaderHtml(buf.length, sizes));
   writeFileSync(
     join(dir, 'meta.json'),
-    JSON.stringify({ id: g.id, name: g.name, bytes: buf.length, parts, source: g.url || g.file || '', built: Date.now() }, null, 1),
+    JSON.stringify({ id: g.id, name: g.name, format: FORMAT, bytes: buf.length, sizes, source: g.url || g.file || '', built: Date.now() }, null, 1),
   );
-  console.log(`  ${g.id}: ${parts} parts, ${(buf.length / 1048576).toFixed(1)} MiB`);
+  console.log(`  ${g.id}: ${sizes.length} parts, ${(buf.length / 1048576).toFixed(1)} MiB, ${(packed.length / 1048576).toFixed(1)} MiB packed`);
+}
+
+// Up to date: built in the current format with every part present. The loader page comes from this script, not
+// the game, so it is rewritten on every run.
+function chunkedCurrent(g) {
+  const dir = join(OUT, g.id);
+  const meta = join(dir, 'meta.json');
+  if (force || !existsSync(meta)) return false;
+  const m = JSON.parse(readFileSync(meta, 'utf8'));
+  if (m.format !== FORMAT || !m.bytes || !Array.isArray(m.sizes) || !m.sizes.every((n, i) => existsSync(join(dir, partName(i))))) return false;
+  writeFileSync(join(dir, 'index.html'), loaderHtml(m.bytes, m.sizes));
+  console.log(`  ${g.id}: up to date`);
+  return true;
 }
 
 async function installEagler(g) {
-  const dir = join(OUT, g.id);
-  const meta = join(dir, 'meta.json');
-  if (!force && existsSync(meta)) {
-    const m = JSON.parse(readFileSync(meta, 'utf8'));
-    if (m.bytes && existsSync(join(dir, 'part-000'))) {
-      // The loader page comes from this script, not the game: keep it current on every run.
-      writeFileSync(join(dir, 'index.html'), loaderHtml(g.name, m.bytes, m.parts));
-      console.log(`  ${g.id}: up to date`);
-      return;
-    }
-  }
+  if (chunkedCurrent(g)) return;
   mkdirSync(CACHE, { recursive: true });
   const cached = join(CACHE, `${g.id}.html`);
   let html;
@@ -282,14 +302,7 @@ async function installEagler(g) {
 }
 
 async function installModpack(g) {
-  const dir = join(OUT, g.id);
-  const meta = join(dir, 'meta.json');
-  if (!force && existsSync(meta) && existsSync(join(dir, 'part-000'))) {
-    const m = JSON.parse(readFileSync(meta, 'utf8'));
-    if (m.bytes && m.parts) writeFileSync(join(dir, 'index.html'), loaderHtml(g.name, m.bytes, m.parts));
-    console.log(`  ${g.id}: up to date`);
-    return;
-  }
+  if (chunkedCurrent(g)) return;
   mkdirSync(CACHE, { recursive: true });
   const cached = join(CACHE, `${g.id}.html`);
   let html;

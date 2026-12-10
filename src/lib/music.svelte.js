@@ -42,6 +42,7 @@ const audio = new Audio();
 audio.preload = 'auto';
 audio.volume = mus.volume;
 let loadedId = null;
+let resumes = 0;
 
 export const slim = (s) => ({ kind: 'song', id: s.id, title: s.title, artists: (s.artists ?? []).map((a) => ({ id: a.id ?? null, name: a.name })), album: s.album ? { id: s.album.id ?? null, name: s.album.name ?? '' } : null, duration: s.duration ?? 0, art: s.art ?? null });
 export const byline = (s) => (s?.artists ?? []).map((a) => a.name).join(', ');
@@ -52,6 +53,7 @@ function load(play = true) {
   if (!s) return;
   if (loadedId !== s.id) {
     loadedId = s.id;
+    resumes = 0;
     audio.src = audioOf(s.id);
     mus.time = 0;
     mus.duration = s.duration || 0;
@@ -191,6 +193,20 @@ let failures = 0;
 audio.addEventListener('error', () => {
   if (!audio.src || loadedId == null) return;
   mus.buffering = false;
+  // The connection dropped partway through the song (the Pi lost YouTube for a moment, or the school's network
+  // cut a long download): pick it up where it stopped rather than skip it.
+  const at = audio.currentTime || mus.time;
+  if (audio.error?.code === MediaError.MEDIA_ERR_NETWORK && at > 0 && resumes < 3) {
+    const id = loadedId;
+    resumes++;
+    setTimeout(() => {
+      if (loadedId !== id) return;
+      audio.addEventListener('loadedmetadata', () => (audio.currentTime = at), { once: true });
+      audio.src = audioOf(id);
+      audio.play().catch(() => {});
+    }, 600 * resumes);
+    return;
+  }
   if (++failures > 3) return toast('Music couldn’t play that. Try another song.', { icon: 'alert' });
   toast(`Couldn’t play ${current()?.title ?? 'that'}, skipping it`, { icon: 'alert', duration: 2500 });
   next();

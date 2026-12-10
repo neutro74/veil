@@ -72,7 +72,9 @@ run('git', ['checkout', '--quiet', COMMIT]);
 // Veil's changes to webblox live in one patch over the pinned commit: the default relay is Veil's
 // own keyed /wisp/, the player's service worker registration retries, software WebGPU adapters are
 // refused, a Performance profile (Chromebook / balanced / high) sets engine flags and the render
-// scale, and the page carries Veil's look. Edit the clone, then `git diff > scripts/roblox/veil.patch`.
+// scale, and the page carries Veil's look. Edit the clone (.cache/roblox), then from it, so new files and the
+// fonts are included and deletions stay in: git ls-files --others --exclude-standard -z src | xargs -0 git add -N
+//   && git diff --binary > ../../scripts/roblox/veil.patch; git reset -q
 const PATCH = join(ROOT, 'scripts', 'roblox', 'veil.patch');
 run('git', ['reset', '--quiet', '--hard']);
 run('git', ['clean', '--quiet', '-fd', 'src']);

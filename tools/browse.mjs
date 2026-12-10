@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
 function chromePath() {
+  if (process.env.CHROME) return process.env.CHROME;
+  if (!existsSync(join(homedir(), '.cache/ms-playwright')) && existsSync('/usr/bin/chromium-browser')) return '/usr/bin/chromium-browser';
   const base = join(homedir(), '.cache/ms-playwright');
   const dir = readdirSync(base).filter((d) => d.startsWith('chromium-')).sort().pop();
   const p = join(base, dir, 'chrome-linux64/chrome');

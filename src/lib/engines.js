@@ -46,13 +46,92 @@ export function cleanRelay(text) {
 // The session token from signing in is the relay key; a key typed into Settings still works for the admin.
 export const relayKey = () => getKey() || settings.wispKey;
 
-export function wispUrl(key = relayKey()) {
-  const url = cleanRelay(settings.wisp) || DEFAULT_WISP || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`;
-  if (!key) return url;
+export function cleanRelayList(text) {
+  return String(text || '')
+    .split(/[\s,]+/)
+    .map(cleanRelay)
+    .filter(Boolean);
+}
+
+// Ordered relays: the configured one (or the built-in), then the fallbacks. Probes pick the first that answers.
+export function relayCandidates() {
+  const sameOrigin = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/wisp/`;
+  const primary = cleanRelay(settings.wisp) || DEFAULT_WISP || sameOrigin;
+  const list = [primary, ...cleanRelayList(settings.wispFallback)];
+  return [...new Set(list.filter(Boolean).map((u) => u.replace(/\/?$/, '/')))];
+}
+
+// The relay the app is actually using: the last probe's winner, or the first candidate until one runs.
+let activeRelay = '';
+export const currentRelay = () => activeRelay || relayCandidates()[0];
+
+function relayUrl(base, key = relayKey()) {
+  if (!key) return base;
   // The key goes in the path: transports insist the relay URL ends with a slash, so no query string.
-  const u = new URL(url);
+  const u = new URL(base);
   u.pathname = u.pathname.replace(/\/?$/, '/') + encodeURIComponent(key) + '/';
   return u.href;
+}
+
+// Opens a Wisp connection to one relay and resolves whether it answered. Closing it straight away is fine.
+export function probeRelay(base, timeout = 2500) {
+  return new Promise((resolve) => {
+    let ws;
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t);
+      try { ws?.close(); } catch {}
+      resolve(ok);
+    };
+    const t = setTimeout(() => done(false), timeout);
+    try { ws = new WebSocket(relayUrl(base)); } catch { return done(false); }
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = () => done(true);
+    ws.onerror = () => done(false);
+    ws.onclose = () => done(false);
+  });
+}
+
+let picking = null;
+let pickGen = 0;
+// Probes candidates in order and pins the first that answers. `force` restarts a run (e.g. after a settings change).
+export function pickRelay({ force = false } = {}) {
+  if (picking && !force) return picking;
+  const candidates = relayCandidates();
+  const gen = ++pickGen;
+  picking = (async () => {
+    const results = [];
+    for (const url of candidates) {
+      const t0 = performance.now();
+      const ok = await probeRelay(url);
+      const ms = Math.round(performance.now() - t0);
+      results.push({ url, ok, ms });
+      if (ok) {
+        if (gen === pickGen) activeRelay = url;
+        return { url, results };
+      }
+    }
+    if (gen === pickGen) activeRelay = candidates[0] || '';
+    return { url: activeRelay, results };
+  })().finally(() => { picking = null; });
+  return picking;
+}
+
+// Probes every candidate (for the Settings health list); pickRelay stops at the first that answers.
+export async function probeRelays() {
+  const results = [];
+  for (const url of relayCandidates()) {
+    const t0 = performance.now();
+    const ok = await probeRelay(url);
+    results.push({ url, ok, ms: Math.round(performance.now() - t0) });
+  }
+  return results;
+}
+
+export function wispUrl(key = relayKey()) {
+  return relayUrl(currentRelay(), key);
 }
 
 // Auto uses libcurl when the relay's WebSocket answers and HTTPS when the network stalls it. Both are
@@ -243,6 +322,7 @@ export async function prepare(engine = settings.engine) {
   ui.engineStatus = 'starting';
   ui.engineError = '';
   try {
+    await pickRelay();
     if (engine === 'uv') await uvReady();
     else await scramjetController();
     ui.engineStatus = 'ready';
@@ -256,6 +336,8 @@ export async function prepare(engine = settings.engine) {
 
 // Relay or transport changed: rebuild the shared transport and hand it to both engines.
 export async function setTransport() {
+  activeRelay = '';
+  await pickRelay({ force: true });
   transportPromise = null;
   autoPick = null;
   aiTransport = null;

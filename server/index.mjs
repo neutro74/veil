@@ -8,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { server as wisp, logging } from '@mercuryworkshop/wisp-js/server';
+import { runJob } from '../scripts/wax/run-job.mjs';
+import { waxMiddleware } from '../scripts/wax/service.mjs';
 import { httpRelay, stats } from './http-relay.mjs';
 import { resolveKey, mediaInfo, makeInvite, saveMedia, MAX_MEDIA } from './accounts.mjs';
 import { linkReturn } from './link.mjs';
@@ -29,8 +31,11 @@ import { MEDIA_DIR, DATA_DIR, q } from './store.mjs';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { upgradeLive } from './live.mjs';
+import { createCurtain } from './curtain.mjs';
+import { setupFiltering } from './filtering.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const curtain = createCurtain({ root, dataDir: DATA_DIR });
 const EMOTICONS = join(root, 'server', 'emoticons');
 const PORT = Number(process.env.PORT || 8790);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -53,6 +58,8 @@ Object.assign(wisp.options, {
 });
 // UDP and blocked ports follow Site settings › Network.
 onNetPolicy((p) => Object.assign(wisp.options, { allow_udp_streams: p.udp, port_whitelist: null, port_blacklist: p.blockedPorts.length ? p.blockedPorts : null }));
+// Ad/tracker/malware filtering on the relay (off unless FILTER=1).
+setupFiltering({ wisp });
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -79,6 +86,9 @@ function sendFile(req, res, file) {
     'content-type': MIME[extname(file)] || 'application/octet-stream',
     'content-length': st.size,
     'cache-control': 'no-cache',
+    'access-control-allow-origin': '*',
+    'access-control-expose-headers': 'content-length, content-range, accept-ranges',
+    'cross-origin-resource-policy': 'cross-origin',
   });
   if (req.method === 'HEAD') res.end();
   else createReadStream(file).pipe(res);
@@ -150,6 +160,40 @@ const server = http.createServer((req, res) => {
     res.on('finish', () => console.log('req', req.method, (req.url || '').split('?')[0].replace(/^\/wisp\/[^/]+\//, '/wisp/<key>/').slice(0, 120), res.statusCode, `${Date.now() - t0}ms`, String(req.headers['x-forwarded-for'] || '').slice(0, 24)));
   }
   const url = new URL(req.url, 'http://x');
+
+  // Decoy gate (server/curtain.mjs): when enabled and locked, answers with the decoy page.
+  if (curtain.handle(req, res, url)) return;
+
+  // Cross-origin WaX calls from the CDN build: answer the preflight and allow the POST.
+  if (req.method === 'OPTIONS' && url.pathname.startsWith('/wax/')) {
+    res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' });
+    return res.end();
+  }
+  // WaX fallback runner: compile the editor's source into a job and patch the served a18 client.
+  if (url.pathname.startsWith('/wax/') && url.pathname !== '/wax/run' && req.method === 'POST') return void waxMiddleware(req, res, () => { res.statusCode = 404; res.end('not found'); });
+  if (url.pathname === '/wax/run' && req.method === 'POST') {
+    const waxRoot = process.env.WAX_ROOT || '/home/davidc/wax';
+    if (!existsSync(join(waxRoot, 'toolchain'))) {
+      res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
+      return res.end(JSON.stringify({ ok: false, error: 'WaX run tools are not installed on this server' }));
+    }
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+      if (body.length > 4_000_000) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const out = runJob(JSON.parse(body || '{}').source);
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
+        res.end(JSON.stringify(out));
+      } catch (e) {
+        res.writeHead(500, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+        res.end(JSON.stringify({ ok: false, error: String((e && e.message) || e) }));
+      }
+    });
+    return;
+  }
 
   // Test instances only (ROBLOX_TEST_SESSION = a Firefox profile folder): hands the owner's Roblox session to
   // a signed-in Veil user, so a test device (a Chromebook) can play without signing in to Roblox. The cookie is

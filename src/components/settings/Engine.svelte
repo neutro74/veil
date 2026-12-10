@@ -1,6 +1,6 @@
 <script>
   import { settings, ui, toast } from '../../lib/state.svelte.js';
-  import { ENGINES, TRANSPORTS, switchEngine, setTransport, wispUrl, clearSiteData, clearPageCache, cleanRelay, probeWebSocket, activeTransport } from '../../lib/engines.js';
+  import { ENGINES, TRANSPORTS, switchEngine, setTransport, wispUrl, clearSiteData, clearPageCache, cleanRelay, cleanRelayList, pickRelay, probeRelays, activeTransport } from '../../lib/engines.js';
   import Switch from '../ui/Switch.svelte';
   import Group from '../ui/Group.svelte';
   import Row from '../ui/Row.svelte';
@@ -10,29 +10,27 @@
   let ping = $state(null);
   let relayError = $state('');
   let testing = $state(false);
+  let health = $state([]);
 
-  // Checks both ways of reaching the relay: the WebSocket the fast transports use, and plain HTTPS.
+  // Probes the relay and its fallbacks in order, then checks plain HTTPS on whichever one is picked.
   async function test() {
     testing = true;
     ping = null;
-    const timed = async (fn) => {
-      const t0 = performance.now();
-      const ok = await fn();
-      return ok ? `${Math.round(performance.now() - t0)} ms` : null;
-    };
+    health = [];
+    const results = await probeRelays();
+    health = results;
+    await pickRelay({ force: true });
+    const best = results.find((r) => r.ok);
     const http = new URL('h', wispUrl().replace(/^ws/, 'http'));
-    const [ws, plain] = await Promise.all([
-      timed(() => probeWebSocket(6000)),
-      timed(() =>
-        fetch(http, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000) })
-          .then((r) => r.status === 204)
-          .catch(() => false),
-      ),
-    ]);
-    if (ws && plain) ping = `Relay answered: WebSocket in ${ws}, HTTPS in ${plain}`;
-    else if (plain) ping = `This network blocks the WebSocket; HTTPS works (${plain}). Use Auto or HTTPS.`;
-    else if (ws) ping = `Relay answered in ${ws}`;
-    else ping = 'The relay did not answer. Check the address and key, or this network may block it.';
+    const t0 = performance.now();
+    const plain = await fetch(http, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000) })
+      .then((r) => r.status === 204)
+      .catch(() => false);
+    const plainMs = Math.round(performance.now() - t0);
+    if (best && plain) ping = `Using ${best.url} — WebSocket ${best.ms} ms, HTTPS ${plainMs} ms.`;
+    else if (best) ping = `Using ${best.url} — WebSocket ${best.ms} ms.`;
+    else if (plain) ping = `No WebSocket answered, but the HTTPS relay did (${plainMs} ms). Use Auto or HTTPS.`;
+    else ping = 'None of the relays answered. Check the addresses and key, or this network may block them.';
     testing = false;
   }
 
@@ -90,6 +88,20 @@
     />
     {#if relayError}<p class="err">{relayError}</p>{/if}
   </Row>
+  <Row label="Fallback relays" desc="Tried in order when the relay above doesn't answer. Comma or newline separated." stack>
+    <input
+      class="field mono"
+      value={settings.wispFallback}
+      placeholder="wss://backup.example/wisp/, wss://other.example/wisp/"
+      onchange={(e) => {
+        settings.wispFallback = cleanRelayList(e.currentTarget.value).join(', ');
+        e.currentTarget.value = settings.wispFallback;
+        setTransport();
+      }}
+      spellcheck="false"
+      autocomplete="off"
+    />
+  </Row>
   <Row label="Relay key" desc="Only if the relay asks for one." stack>
     <input
       class="field mono"
@@ -106,9 +118,20 @@
       autocomplete="off"
     />
   </Row>
-  <Row label="Check connection" desc={ping ?? 'Opens a test connection to the relay.'}>
+  <Row label="Check connection" desc={ping ?? 'Probes the relay and every fallback in order.'}>
     <button class="btn" onclick={test} disabled={testing}><Activity size={14} strokeWidth={1.9} />{testing ? 'Testing' : 'Test'}</button>
   </Row>
+  {#if health.length}
+    <div class="relayHealth">
+      {#each health as r (r.url)}
+        <div class="relayRow">
+          <span class="dot" class:on={r.ok}></span>
+          <span class="url">{r.url}</span>
+          <span class="ms">{r.ok ? `${r.ms} ms` : 'no answer'}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
 </Group>
 
 <Group title="Speed">
@@ -209,5 +232,42 @@
     width: 100%;
     font-family: var(--mono);
     font-size: 12px;
+  }
+
+  .relayHealth {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    margin-top: -2px;
+    border-radius: 10px;
+    background: var(--fill);
+  }
+  .relayRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--dim);
+  }
+  .relayRow .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--line);
+    flex: none;
+  }
+  .relayRow .dot.on {
+    background: var(--green, #34a853);
+  }
+  .relayRow .url {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .relayRow .ms {
+    flex: none;
+    color: var(--dim);
   }
 </style>

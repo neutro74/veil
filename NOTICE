@@ -1,0 +1,24 @@
+Veil / Shroud third-party notices
+=================================
+
+This project is licensed under the GNU Affero General Public License,
+version 3 (AGPL-3.0-only). See LICENSE.
+
+Portions of the server are adapted from Interstellar:
+
+  Interstellar
+  https://github.com/UseInterstellar/Interstellar
+  Copyright (C) UseInterstellar
+  Licensed under the GNU Affero General Public License, version 3 or later
+  (AGPL-3.0-or-later).
+
+Adapted files:
+  - server/curtain.mjs  (decoy access gate; adapted from src/Masqr.js)
+
+The decoy pages under deploy/curtain are original to Veil and are not taken
+from Interstellar or any third party.
+
+The GNU Affero General Public License, version 3, is included in LICENSE.
+
+Additional adapted file:
+  - server/filtering.mjs  (relay ad/tracker/malware filtering; adapted from src/filtering/*)

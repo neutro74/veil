@@ -8,8 +8,9 @@ TAG=${1:?usage: release.sh vX.Y}
 HOST=${PI_HOST:-homelab.local}
 REPO=${REPO:-neutro74/veil}
 WISP=${WISP:-wss://homelab.tail40e4e3.ts.net/wisp/}
+HOST=${HOST:-https://homelab.tail40e4e3.ts.net:8443}
 cd "$(dirname "$0")/.."
-node tools/deploy-cdn.mjs --repo "$REPO" --wisp "$WISP" --tag "$TAG" >/dev/null
+node tools/deploy-cdn.mjs --repo "$REPO" --wisp "$WISP" --host "$HOST" --tag "$TAG" >/dev/null
 (cd build/cdn && git push -q origin cdn && git push -q -f origin "$TAG")
 URL="https://cdn.staticdelivr.com/gh/$REPO/$TAG/index.html"
 for i in $(seq 1 40); do

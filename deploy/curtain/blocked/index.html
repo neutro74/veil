@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access Denied</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    background: #f1f3f4; color: #202124;
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .card { width: 100%; max-width: 520px; background: #fff; border: 1px solid #dadce0; border-radius: 10px; padding: 40px 36px; box-shadow: 0 1px 3px rgba(60,64,67,.12); }
+  .mark { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: #fce8e6; color: #c5221f; margin-bottom: 22px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 10px; letter-spacing: -.01em; }
+  p { margin: 0 0 14px; color: #3c4043; }
+  .code { margin: 22px 0 0; padding: 10px 12px; background: #f8f9fa; border: 1px solid #e8eaed; border-radius: 6px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #5f6368; }
+  form { display: flex; gap: 8px; margin-top: 24px; }
+  input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #dadce0; border-radius: 6px; font: inherit; color: inherit; background: #fff; }
+  input:focus { outline: 2px solid #1a73e8; outline-offset: -1px; border-color: transparent; }
+  button { height: 40px; padding: 0 18px; border: 0; border-radius: 6px; background: #1a73e8; color: #fff; font: inherit; cursor: pointer; }
+  button:hover { background: #1765cc; }
+  .foot { margin-top: 22px; font-size: 12px; color: #80868b; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="mark" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+    </div>
+    <h1>This site has been blocked</h1>
+    <p>The website you are trying to reach is not available on this network. If you need it for class, ask your teacher or the network administrator to review it.</p>
+    <p>If you opened this page by accident, go back and try another address.</p>
+    <div class="code">Blocked by network policy &middot; Reference 0x5F2A</div>
+    <form method="post" action="/__curtain/search">
+      <input name="q" type="search" placeholder="Search the web" autocomplete="off" spellcheck="false" aria-label="Search">
+      <button type="submit">Search</button>
+    </form>
+    <div class="foot">If this looks wrong, contact your IT department.</div>
+  </main>
+</body>
+</html>

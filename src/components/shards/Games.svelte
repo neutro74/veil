@@ -32,7 +32,7 @@
 
   const recent = $derived(mine.data.recent.map((id) => GAMES.find((g) => g.id === id)).filter(Boolean).slice(0, 5));
   const favs = $derived(GAMES.filter((g) => mine.data.fav.includes(g.id)));
-  const NEW = ['roblox', 'gmod-ext', 'rocketleague', 'papersplease', 'toasterball', 'mindustry', 'superflight', 'gstrike', 'baldi-birthday', 'mc-263']
+  const NEW = ['roblox', 'gmod-ext', 'rocketleague', 'papersplease', 'toasterball', 'mindustry', 'superflight', 'baldi-birthday', 'mc-263']
     .map((id) => GAMES.find((g) => g.id === id))
     .filter(Boolean);
 

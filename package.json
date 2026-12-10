@@ -4,15 +4,19 @@
   "description": "Veil: a private browser and desktop that lives in a tab",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
-    "build": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && vite build",
-    "watch": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && vite build --watch",
+    "build": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && vite build",
+    "watch": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && vite build --watch",
     "start": "node --max-http-header-size=81920 server/index.mjs",
     "check:engines": "node tools/browse.mjs tests/engines.mjs",
     "cloak-assets": "node tools/cloak-assets.mjs",
     "vendor:games": "node scripts/vendor-games.mjs",
     "check:headers": "node tests/headers.mjs",
     "vendor:roblox": "node scripts/vendor-roblox.mjs",
-    "check:ai": "node tests/ai-continue.mjs"
+    "vendor:wax": "node scripts/wax/build-luau.mjs",
+    "check:ai": "node tests/ai-continue.mjs",
+    "check:curtain": "node tests/curtain.mjs",
+    "check:filtering": "node tests/filtering.mjs",
+    "build:decompiler": "cargo build --release --manifest-path vendor/luau-decompiler/Cargo.toml && mkdir -p vendor/luau-decompiler/bin && cp vendor/luau-decompiler/target/release/luau-decompiler vendor/luau-decompiler/bin/luau-decompiler-linux-x64"
   },
   "license": "AGPL-3.0-only",
   "devDependencies": {
@@ -27,6 +31,7 @@
     "@codemirror/view": "^6.44.2",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
+    "@johnnymorganz/stylua": "^2.6.0",
     "@lezer/highlight": "^1.2.5",
     "@lucide/svelte": "^1.84.0",
     "@mercuryworkshop/bare-mux": "^2.1.9",
@@ -35,6 +40,7 @@
     "@mercuryworkshop/proxy-transports": "^1.0.2",
     "@mercuryworkshop/scramjet": "^2.1.0",
     "@mercuryworkshop/scramjet-controller": "^0.1.0",
+    "@replit/codemirror-minimap": "^0.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@titaniumnetwork-dev/ultraviolet": "^3.2.10",
     "chii": "^1.15.5",

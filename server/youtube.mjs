@@ -148,21 +148,38 @@ async function sizeOf(id, itag) {
   s.size = Number(r.headers.get('content-range')?.split('/')[1]) || 0;
   return s.size;
 }
+// A piece that fails (YouTube resets the transfer now and then, or its signed URL expires) is fetched again from
+// the byte it reached, with a fresh URL after the first failure. It used to end the stream early instead: the
+// browser, promised the full length, stalled or skipped the song.
+const PIECE_TRIES = 4;
 async function* pieces(id, itag, start, end, signal) {
   let fresh = false;
+  let tries = 0;
   for (let pos = start; pos <= end; ) {
     const to = Math.min(pos + PIECE - 1, end);
-    const s = await urlFor(id, itag, fresh);
-    const r = await fetch(s.url, { headers: { range: `bytes=${pos}-${to}` }, signal });
-    if ((r.status === 403 || r.status === 410) && !fresh) {
-      r.body?.cancel();
-      fresh = true;
-      continue;
+    try {
+      const s = await urlFor(id, itag, fresh);
+      const r = await fetch(s.url, { headers: { range: `bytes=${pos}-${to}` }, signal });
+      if (r.status !== 206 && r.status !== 200) {
+        r.body?.cancel();
+        throw new HttpError(502, `YouTube answered ${r.status}`);
+      }
+      for await (const chunk of r.body) {
+        // A 200 sends the whole file from the start; only the bytes from pos to `to` are wanted.
+        const want = to - pos + 1;
+        const part = chunk.length > want ? chunk.subarray(0, want) : chunk;
+        pos += part.length;
+        tries = 0;
+        yield part;
+        if (pos > to) break;
+      }
+      if (pos <= to) throw new HttpError(502, 'YouTube ended a piece early');
+      fresh = false;
+    } catch (e) {
+      if (signal.aborted || ++tries >= PIECE_TRIES) throw e;
+      fresh = tries > 1 || e.message?.includes('403') || e.message?.includes('410');
+      await new Promise((r) => setTimeout(r, 300 * tries));
     }
-    if (r.status !== 206 && r.status !== 200) throw new HttpError(502, `YouTube answered ${r.status}`);
-    fresh = false;
-    for await (const chunk of r.body) yield chunk;
-    pos = to + 1;
   }
 }
 async function pump(gen, out, signal) {
@@ -199,7 +216,10 @@ export async function serveStream(id, itag, req, res) {
     await pump(pieces(id, n, start, end, ctrl.signal), res, ctrl.signal);
     res.end();
   } catch (e) {
-    if (!res.headersSent) res.writeHead(e.status ?? 502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
+    // Partway through, the length is already promised: ending normally would leave the browser waiting for
+    // bytes that never come. Dropping the connection makes it ask again from where it stopped.
+    if (res.headersSent) return void res.destroy();
+    res.writeHead(e.status ?? 502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
     res.end(ctrl.signal.aborted ? undefined : e.message);
   }
 }

@@ -1,10 +1,12 @@
 <script>
+  import * as waxAnalyzer from '../../lib/wax/analyzer.js';
   // Veilblox: Roblox in the Games Shard. Its home (search, charts, friends, your account and avatar, servers) is
   // the Veilblox page in a frame that stays as it is the whole time; Play puts the game over it, in a frame of its
   // own, and leaving the game takes it away again, so you're back exactly where you were. Roblox's engine needs a
   // cross-origin isolated page for its threads: the player's service worker isolates its frame alone
   // (Document-Isolation-Policy, as Veil's virtual machines do), so the rest of Veil stays reachable meanwhile.
   // Nothing here ever opens a tab: if the frame can't be isolated, it is retried in place, then explained.
+  import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { asset, wispUrl } from '../../lib/engines.js';
@@ -13,6 +15,14 @@
   import { Maximize, LogOut } from '@lucide/svelte';
   import { newTab } from '../../lib/tabs.svelte.js';
   import { go } from '../../lib/shards.js';
+  import Wax from './Wax.svelte';
+  import VeilbloxMark from './VeilbloxMark.svelte';
+  import { matchesKey, keyLabel } from '../../lib/wax/store.svelte.js';
+  import { setExecutor } from '../../lib/wax/exec.js';
+  import { setTransport as setExplorerTransport, onRingLine } from '../../lib/wax/explorer.js';
+  import { push as pushLog } from '../../lib/wax/log.svelte.js';
+  import { pushSpy } from '../../lib/wax/tools.svelte.js';
+  import * as analyzer from '../../lib/wax/analyzer.js';
 
   let { onclose } = $props();
 
@@ -22,6 +32,371 @@
   let stage = $state();
   let game = $state(null); // { src, name, icon, status, progress, ready }
   let homeReady = $state(false);
+
+  // The WaX panel's bridge into the player frame. Run hands it a compiled envelope; the frame's engine
+  // delivers it to the hidden TextBox the in-client bootstrap reads. Same origin, so this reaches the
+  // engine's Module directly, and the frame's console carries the bootstrap's output back.
+  let pendingQueries = new Map();
+  let jobSeq = 0;
+  function playerWindow() {
+    try {
+      return stage?.querySelector('iframe')?.contentWindow ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function playerModule() {
+    return playerWindow()?.Module ?? null;
+  }
+  function gameFrame() {
+    return stage?.querySelector('iframe') ?? null;
+  }
+  // The game frame carries Document-Isolation-Policy so its workers get SharedArrayBuffer, which makes it
+  // cross-origin to this page: touching `contentWindow.Module` is blocked. All outbound text goes through
+  // postMessage instead; the player page pushes it into the engine's hidden TextBox.
+  function sendText(text) {
+    const f = gameFrame();
+    if (!f?.contentWindow) return false;
+    try {
+      f.contentWindow.postMessage({ __wax: 'push', text: String(text) }, '*');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // The Explorer's live channel: "WX:" commands go through the same hidden TextBox the jobs use.
+  function pushExplorer(text) {
+    startRing();
+    return sendText(text);
+  }
+  setExplorerTransport(pushExplorer);
+  // The console (WaX + Roblox) reads the engine's shared log ring; start it with the shard.
+  onMount(startRing);
+  const httpQLarge = new Map();
+  const wsSockets = new Map();
+  function pushRaw(text) {
+    return sendText(text);
+  }
+  function pushRawRetry(text) {
+    pushRaw(text);
+    let n = 0;
+    const timer = setInterval(() => { if (pushRaw(text) || ++n >= 20) clearInterval(timer); }, 50);
+  }
+  function onGameLog(line) {
+    if (line.includes('WAXHTTPQ ')) handleHttpQ(line);
+    else if (line.includes('WAXHTTP ')) handleHttp(line);
+    const q = /WAXQ (\d+) (true|false) (\d+) (\d+) ?([\s\S]*)$/.exec(line);
+    if (!q) return;
+    const id = Number(q[1]);
+    const p = pendingQueries.get(id);
+    if (!p) return;
+    p.parts[Number(q[3])] = q[5] ?? '';
+    p.count = Math.max(p.count, Number(q[4]));
+    if (Object.keys(p.parts).length < p.count) return;
+    clearTimeout(p.timer);
+    pendingQueries.delete(id);
+    const text = Array.from({ length: p.count }, (_, i) => p.parts[i + 1] ?? '').join('');
+    p.resolve(q[2] === 'true' ? text : 'Failed: ' + text);
+  }
+  // A response for Lua is one TextBox message: "R<id>:<hex json>". The TextBox can hold large strings.
+  function replyToLua(id, resp) {
+    const bytes = new TextEncoder().encode(JSON.stringify(resp));
+    let hex = '';
+    for (const x of bytes) hex += x.toString(16).padStart(2, '0');
+    const push = () => sendText('R' + id + ':' + hex);
+    push();
+    let n = 0;
+    const timer = setInterval(() => {
+      if (push() || ++n >= 20) clearInterval(timer);
+    }, 50);
+  }
+  // Host services (decompile/hash/typecheck) live in the app server, not the game origin.
+  const WAX_HOST = String(import.meta.env.VITE_WAX_HOST || '').replace(/\/$/, '');
+  async function waxServiceCall(op, body) {
+    try {
+      if (op === 'decompile' || op === 'disassemble' || op === 'info' || op === 'diagnose' || op === 'hash') {
+        const root = WAX_HOST;
+        const r = await fetch(root + '/wax/' + op, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: body }) });
+        return { StatusCode: r.status, Body: await r.text(), Headers: {} };
+      }
+      if (op === 'typecheck') {
+        try {
+          const problems = await waxAnalyzer.check(String(body ?? ''), true);
+          return { StatusCode: 200, Body: JSON.stringify({ ok: true, problems }), Headers: {} };
+        } catch (e) {
+          return { StatusCode: 0, Body: String(e?.message || e), Headers: {} };
+        }
+      }
+      if (op === 'properties') {
+        const root = WAX_HOST;
+        const r = await fetch(root + '/wax/properties', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ class: body }) });
+        return { StatusCode: r.status, Body: await r.text(), Headers: {} };
+      }
+      if (op === 'clipboard') {
+        try { await navigator.clipboard.writeText(String(body ?? '')); return { StatusCode: 200, Body: '{"ok":true}', Headers: {} }; }
+        catch (e) { return { StatusCode: 0, Body: String(e?.message || e), Headers: {} }; }
+      }
+      if (op === 'id') {
+        let id = '';
+        try { id = localStorage.getItem('wax:host-id') || ''; if (!id) { id = crypto.randomUUID(); localStorage.setItem('wax:host-id', id); } } catch { id = 'wax'; }
+        let value = id;
+        if (body === 'hwid') {
+          let h = 2166136261;
+          for (const c of (navigator.userAgent || '') + id) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+          value = (h >>> 0).toString(16).padStart(8, '0') + id.replace(/-/g, '').slice(0, 24);
+        } else if (body === 'pid') value = '0';
+        return { StatusCode: 200, Body: JSON.stringify({ ok: true, body: value }), Headers: {} };
+      }
+      return { StatusCode: 404, Body: 'unknown wax service ' + op, Headers: {} };
+    } catch (e) {
+      return { StatusCode: 0, Body: String(e?.message || e), Headers: {} };
+    }
+  }
+  function handleWs(op, body, id) {
+    if (op === 'ws_open') {
+      const sp = body.indexOf('|');
+      const wid = body.slice(0, sp);
+      const url = body.slice(sp + 1);
+      let sock;
+      try { sock = new WebSocket(url); sock.binaryType = 'arraybuffer'; }
+      catch (e) { replyToLua(id, { StatusCode: 0, Body: String(e?.message || e), Headers: {} }); return; }
+      const key = `${id}:${wid}`;
+      wsSockets.set(key, sock);
+      let opened = false;
+      sock.onopen = () => { opened = true; replyToLua(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} }); };
+      sock.onerror = () => { if (!opened) replyToLua(id, { StatusCode: 0, Body: 'websocket error', Headers: {} }); };
+      sock.onclose = () => { wsSockets.delete(key); pushRawRetry('WSC' + wid + ':'); };
+      sock.onmessage = (ev) => {
+        try {
+          const data = typeof ev.data === 'string' ? new TextEncoder().encode(ev.data) : new Uint8Array(ev.data);
+          let hex = '';
+          for (const b of data) hex += b.toString(16).padStart(2, '0');
+          pushRawRetry('WS' + wid + ':' + hex);
+        } catch {}
+      };
+      return;
+    }
+    if (op === 'ws_send') {
+      const sp = body.indexOf('|');
+      const wid = body.slice(0, sp);
+      const sock = wsSockets.get(`${id}:${wid}`) || [...wsSockets.entries()].find(([k]) => k.endsWith(':' + wid))?.[1];
+      if (!sock) { replyToLua(id, { StatusCode: 404, Body: 'socket not found', Headers: {} }); return; }
+      try {
+        const bin = Uint8Array.from(atob(body.slice(sp + 1) || ''), (c) => c.charCodeAt(0));
+        sock.send(bin);
+        replyToLua(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} });
+      } catch (e) { replyToLua(id, { StatusCode: 0, Body: String(e?.message || e), Headers: {} }); }
+      return;
+    }
+    if (op === 'ws_close') {
+      for (const [k, sock] of wsSockets) if (k.endsWith(':' + body)) { try { sock.close(); } catch {} wsSockets.delete(k); }
+      replyToLua(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} });
+      return;
+    }
+    replyToLua(id, { StatusCode: 404, Body: 'unknown websocket op', Headers: {} });
+  }
+  // request(): the script warned WAXHTTP from Lua; perform the fetch here and reply through the TextBox.
+  async function handleHttp(line) {
+    const k = line.indexOf('WAXHTTP ');
+    const rest = line.slice(k + 8);
+    const sp = rest.indexOf(' ');
+    if (sp < 0) return;
+    const id = rest.slice(0, sp).trim();
+    let opts;
+    try {
+      opts = JSON.parse(rest.slice(sp + 1));
+    } catch {
+      return;
+    }
+    let resp;
+    try {
+      if (String(opts.Url).startsWith('wax://')) {
+        resp = await waxServiceCall(String(opts.Url).slice(6), opts.Method && opts.Method !== 'GET' ? opts.Body : '');
+      } else {
+        const r = await fetch(opts.Url, { method: opts.Method || 'GET', headers: opts.Headers || {}, body: opts.Method && opts.Method !== 'GET' ? opts.Body : undefined });
+        resp = { StatusCode: r.status, Body: await r.text(), Headers: {} };
+      }
+    } catch (e) {
+      resp = { StatusCode: 0, Body: String(e?.message || e), Headers: {} };
+    }
+    replyToLua(id, resp);
+  }
+  // WAXHTTPQ <id> <count> <op> announces a chunked request; WAXHTTPQ <id> <i> <hex> carries a piece.
+  function handleHttpQ(line) {
+    // Ring lines carry the engine's console prefix; parse after the marker.
+    const k = line.indexOf('WAXHTTPQ ');
+    if (k < 0) return;
+    const parts = line.slice(k + 9).trim().split(/\s+/);
+    if (parts.length < 3) return;
+    const id = parts[0];
+    const a = parts[1];
+    const b = parts.slice(2).join(' ');
+    let entry = httpQLarge.get(id);
+    if (!entry) {
+      entry = { n: Number(a) || 0, op: b, parts: {} };
+      httpQLarge.set(id, entry);
+      return;
+    }
+    entry.parts[Number(a)] = b;
+    if (Object.keys(entry.parts).length < entry.n) return;
+    httpQLarge.delete(id);
+    const body = Array.from({ length: entry.n }, (_, i) => entry.parts[i + 1] ?? '').join('');
+    if (entry.op.startsWith('ws_')) { handleWs(entry.op, body, id); return; }
+    waxServiceCall(entry.op, body).then((resp) => {
+      let lua = resp;
+      // decompile returns JSON; Lua expects a table via hs:JSONDecode of the Body, so keep the body.
+      if (resp.StatusCode === 200) {
+        try { lua = JSON.parse(resp.Body); } catch {}
+      }
+      // The bootstrap decodes the R payload as JSON, so wrap the service object directly.
+      replyToLua(id, { StatusCode: resp.StatusCode, Body: JSON.stringify(lua), Headers: {} });
+    });
+  }
+  // One line from the engine's log ring: explorer replies, RemoteSpy, host-service calls, console output.
+  function processRingLine(line) {
+    if (onRingLine(line)) return;
+    if (line.includes('WAXREMOTE ')) {
+      const body = line.slice(line.indexOf('WAXREMOTE ') + 10);
+      const m = /^(out|in) (.*?) (FireServer|InvokeServer|OnClientEvent|OnClientInvoke)(?: (.*))?$/.exec(body.trim());
+      if (m) {
+        pushLog(`${m[1] === 'out' ? '→' : '←'} ${m[2]} ${m[3]}(${m[4] || ''})`, m[1] === 'out' ? 'info' : 'print', 'spy');
+        pushSpy({ time: new Date().toTimeString().slice(0, 8), dir: m[1], method: m[3], remote: m[2], class: (m[3] === 'FireServer' || m[3] === 'OnClientEvent') ? 'RemoteEvent' : 'RemoteFunction', args: m[4] ? m[4].split(' | ') : [] });
+      }
+    }
+    onGameLog(line);
+    // Internal transport lines are consumed above (WAXR explorer replies, WAXQ query chunks,
+    // WAXHTTP bridge calls); the console shows the reassembled results, not the wire traffic.
+    if (/\b(WAXRUN|WAXQ|WAXHTTP|WAXBOOT|WAXINIT|WAXINITWAIT|WAXLOAD|WAXERR|WAXORIG|WAXMT|WAXREMOTE)\b/.test(line)) return;
+    try {
+      const level = /\bError\b|\bCritical\b/.test(line) ? 'error' : /\bWarning\b/.test(line) ? 'warn' : 'info';
+      const source = /\bWAX[A-Z0-9_]*\b/.test(line) ? 'wax' : 'roblox';
+      pushLog(line, level, source);
+    } catch {}
+  }
+  // The engine's Lua runs on a pthread worker, so its logs never reach the page console. The WaX engine's
+  // glue copies each log into a shared-memory ring at 0x60000000; poll it on the main thread via HEAPU8.
+  let ringSeq = 0;
+  let ringTimer = null;
+  function readRing() {
+    const M = playerModule();
+    if (!M?.HEAPU32 || !M?.HEAPU8) return;
+    const A = 0x60000000;
+    const u = M.HEAPU32;
+    const b = M.HEAPU8;
+    const seq = Atomics.load(u, A >> 2);
+    if (seq === ringSeq) return;
+    const w = Atomics.load(u, (A + 4) >> 2);
+    const diff = (seq - ringSeq) | 0;
+    const count = Math.min(diff > 0 ? diff : 4096, 4096);
+    for (let i = count - 1; i >= 0; i--) {
+      const idx = (w - 1 - i + 4096) % 4096;
+      const o = A + 16 + idx * 2048;
+      const n = Atomics.load(u, o >> 2);
+      if (n <= 0 || n >= 2044) continue;
+      try {
+        // TextDecoder rejects a view over a SharedArrayBuffer; copy it first.
+        processRingLine(new TextDecoder().decode(new Uint8Array(b.subarray(o + 4, o + 4 + n))));
+      } catch {}
+    }
+    ringSeq = seq;
+  }
+  function startRing() {
+    if (!ringTimer) ringTimer = setInterval(readRing, 100);
+  }
+  async function sendToGame(msg) {
+    if (!gameFrame()) throw new Error('The game is still starting.');
+    if (msg.type === 'runSource') {
+      const r = await fetch(WAX_HOST + '/wax/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: msg.source }) });
+      let out = {};
+      try { out = await r.json(); } catch {}
+      if (!r.ok || !out.ok) throw new Error(out.error || `the host could not build the job (${r.status})`);
+      // The player's service worker caches the engine version's files, so a plain reload would
+      // reuse the old rbxm/fsindex/checksum. Drop just those entries and keep the ~100 MB wasm
+      // cached, then reload so the engine loads the patched module.
+      try {
+        for (const name of await caches.keys()) {
+          if (!name.startsWith('webblox-engine-')) continue;
+          const cache = await caches.open(name);
+          for (const req of await cache.keys()) {
+            if (/InExperience\.rbxm|WebClient\.fsindex\.txt|InExperience_checksum|InExperiencePatchConfig\.json/.test(req.url)) await cache.delete(req);
+          }
+        }
+      } catch {}
+      // The patched module runs on the next join; reload the game frame in place.
+      setTimeout(() => {
+        const frame = gameFrame();
+        if (frame) frame.src = frame.src;
+      }, 250);
+      return true;
+    }
+    startRing();
+    const hex = msg.type === 'run' ? msg.hex : await analyzer.compile(msg.lua);
+    // Job kinds: J = Run in the WaX environment, Q = WaX query, L = Roblox console query.
+    // Queries stream back in WAXQ chunks, so trees/scripts are not clipped by the log line limit.
+    const id = ++jobSeq;
+    const prefix = msg.type === 'run' ? 'J' : msg.mode === 'roblox' ? 'L' : 'Q';
+    const push = () => sendText(prefix + id + ':' + hex);
+    if (msg.type === 'run') {
+      // Send now and for a few seconds: the bootstrap may not be listening the instant Run is pressed.
+      push();
+      let tries = 0;
+      const timer = setInterval(() => {
+        if (push() || ++tries >= 8) clearInterval(timer);
+      }, 400);
+      return true;
+    }
+    // A query resolves with the chunked return value (WAXQ), reassembled from the shared log ring.
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingQueries.delete(id);
+        resolve('Failed: timed out waiting for the game');
+      }, msg.timeout || 15000);
+      pendingQueries.set(id, { parts: {}, count: 0, resolve, timer });
+      push();
+      let tries = 0;
+      const retry = setInterval(() => ++tries >= 3 && clearInterval(retry), 400);
+    });
+  }
+  setExecutor(sendToGame);
+
+  // Veil WaX (Beta), turned on in Veilblox's Settings (kept in "webblox:settings" on this origin). Its panel sits
+  // in Veil's page over the game; its shortcut (Ctrl+Shift+X unless changed) toggles it, also while the game has
+  // the keyboard.
+  const waxOn = () => {
+    try {
+      return JSON.parse(localStorage.getItem('webblox:settings') || '{}').wax === true;
+    } catch {
+      return false;
+    }
+  };
+  let waxEnabled = $state(waxOn());
+  let waxOpen = $state(false);
+  let waxPanel = $state();
+  function toggleWax() {
+    waxEnabled = waxOn();
+    if (!waxEnabled || !game?.ready) return void (waxOpen = false);
+    waxOpen = !waxOpen;
+    if (waxOpen) {
+      // The game frame is isolated, so ask it (by postMessage) to drop pointer lock and blur its canvas;
+      // otherwise it keeps the keyboard and the panel's editor never receives a key.
+      try { gameFrame()?.contentWindow?.postMessage({ __wax: 'release' }, '*'); } catch {}
+      setTimeout(() => waxPanel?.focusEditor?.(), 60);
+    } else setTimeout(() => stage?.querySelector('iframe')?.focus(), 50);
+  }
+  const isWaxKey = (e) => matchesKey(e);
+  function onkeydown(e) {
+    if (isWaxKey(e) && game) (e.preventDefault(), toggleWax());
+  }
+  // The key while the game's frame has focus: only the key is read there, nothing in the frame is changed.
+  function watchKeys(frame) {
+    const listen = () => {
+      try {
+        frame.contentWindow?.addEventListener('keydown', (e) => isWaxKey(e) && (e.preventDefault(), e.stopImmediatePropagation(), toggleWax()), true);
+      } catch {}
+    };
+    frame.addEventListener('load', listen);
+    return { destroy: () => frame.removeEventListener('load', listen) };
+  }
 
   // Veilblox reaches Roblox through Veil's relay with Veil's key, which it reads from this origin's storage when
   // its page loads. The home frame stays loaded the whole time, so signing in or changing the relay or key in
@@ -107,12 +482,18 @@
   }
 
   function leave() {
+    waxOpen = false;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     game = null;
     requestAnimationFrame(() => home?.focus());
   }
 
   function onmessage(e) {
+    // The isolated game frame relays its log-ring lines here (it cannot share `Module` with us).
+    if (e.data?.__wax === 'lines' && gameFrame() && e.source === gameFrame().contentWindow) {
+      for (const line of e.data.lines || []) { try { processRingLine(line); } catch {} }
+      return;
+    }
     if (e.origin !== location.origin || !e.data?.veil) return;
     const d = e.data;
     if (e.source === home?.contentWindow) {
@@ -130,6 +511,7 @@
     else if (d.veil === 'game-progress' && d.total) game.progress = Math.min(99, (d.done / d.total) * 100);
     else if (d.veil === 'game-ready' || d.veil === 'game-error') {
       game.ready = true;
+      if (d.veil === 'game-ready') startRing();
       setTimeout(() => stage?.querySelector('iframe')?.focus(), 300);
     } else if (d.veil === 'game-exit') leave();
     else if (d.veil === 'roblox-signin') {
@@ -147,7 +529,7 @@
   }
 </script>
 
-<svelte:window {onmessage} />
+<svelte:window {onmessage} {onkeydown} onstorage={(e) => e.key === 'webblox:settings' && ((waxEnabled = waxOn()), waxEnabled || (waxOpen = false))} />
 
 <div class="vb" in:fade={{ duration: 260 }}>
   <iframe bind:this={home} class="home" class:shown={homeReady} class:behind={game?.ready} src={ROOT} title="Veilblox" onload={() => (homeReady = true)} allow="clipboard-read; clipboard-write; fullscreen"></iframe>
@@ -156,7 +538,7 @@
   {#if game}
     <div class="game" bind:this={stage} transition:fade={{ duration: 280, easing: cubicOut }}>
       {#if game.src}
-        <iframe src={game.src} title={game.name} allow="fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map" allowfullscreen></iframe>
+        <iframe use:watchKeys src={game.src} title={game.name} allow="fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map" allowfullscreen></iframe>
       {/if}
       {#if !game.ready}
         <div class="loader" out:fade={{ duration: 420 }}>
@@ -179,8 +561,10 @@
       {/if}
       <div class="corner">
         <button onclick={leave}><LogOut size={14} /> Leave</button>
+        {#if waxEnabled && game.ready}<button class:on={waxOpen} onclick={toggleWax} title="Veil WaX ({keyLabel()})"><VeilbloxMark size={14} /> WaX</button>{/if}
         <button onclick={() => stage?.requestFullscreen?.().catch(() => {})} aria-label="Full screen"><Maximize size={14} /></button>
       </div>
+      {#if waxOpen}<Wax bind:this={waxPanel} onclose={toggleWax} />{/if}
     </div>
   {/if}
 </div>
@@ -352,7 +736,8 @@
     transition: opacity 260ms var(--ease);
   }
   .corner:hover,
-  .corner:focus-within {
+  .corner:focus-within,
+  .corner:has(.on) {
     opacity: 1;
   }
   .corner button {

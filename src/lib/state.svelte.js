@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   transport: 'auto',
   wisp: '',
   wispKey: '',
+  wispFallback: '', // extra relays to try, comma or newline separated
   pageCache: true,
   pageScrollbars: 'hidden',
   fullUrl: false,

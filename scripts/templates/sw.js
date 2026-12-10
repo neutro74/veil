@@ -112,6 +112,48 @@ async function cacheFirst(request, produce) {
   return r;
 }
 
+// A proxied page sometimes reaches a site directly: the engines miss URLs inside CSS that a script adds to a <style>
+// as a text node (webpack's style-loader: PolyTrack's @font-face on kodub.com), and the odd fetch from a worker.
+// Those requests skip the proxy, so they fail on CORS or are blocked by the school filter. This worker sees them
+// (it controls the proxied page) and sends them through the page's own engine. Clients are known as proxied from
+// their earlier requests through an engine; respondWith has to be decided at once, so that is kept here.
+const SJ_PREFIX = SCOPE + '{{sjPrefix}}';
+const encodeUrl = {{codecEncode}};
+const decodeUrl = {{codecDecode}};
+const proxiedClients = new Map();
+function rememberClient(id, engine, base) {
+  if (!id) return;
+  proxiedClients.delete(id);
+  proxiedClients.set(id, { engine, base });
+  if (proxiedClients.size > 500) proxiedClients.delete(proxiedClients.keys().next().value);
+}
+// Scramjet's addresses are <prefix><instance>/<frame>/<encoded URL>: a leaked request reuses its page's first two.
+function scramjetBase(pathname) {
+  if (!pathname.startsWith(SJ_PREFIX)) return null;
+  const [a, b] = pathname.slice(SJ_PREFIX.length).split('/');
+  return a && b ? `${SJ_PREFIX}${a}/${b}/` : null;
+}
+async function throughEngine(event, p) {
+  const req = event.request;
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
+  if (p.engine === 'uv') {
+    uv ??= new UVServiceWorker();
+    const url = uvPrefix + self.__uv$config.encodeUrl(req.url);
+    const init = { method: req.method, headers: req.headers, body, mode: req.mode, credentials: req.credentials, cache: req.cache, redirect: req.redirect, referrer: req.referrer, integrity: req.integrity };
+    return unisolate(await uv.fetch({ request: new Request(url, init), clientId: event.clientId }));
+  }
+  // The page's real origin goes along as the initiator, as Scramjet does for its own requests.
+  let io = '';
+  try {
+    const client = await self.clients.get(event.clientId);
+    const path = new URL(client.url).pathname;
+    io = new URL(decodeUrl(path.slice(p.base.length))).origin;
+  } catch {}
+  const url = location.origin + p.base + encodeUrl(req.url) + (io ? '?%24io=' + encodeURIComponent(io) : '');
+  const request = { url, referrer: req.referrer, destination: req.destination, mode: req.mode, method: req.method, body, cache: req.cache, headers: req.headers };
+  return unisolate(await $scramjetController.route({ request, clientId: event.clientId }));
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) =>
   event.waitUntil(
@@ -138,12 +180,20 @@ function unisolate(r) {
 
 self.addEventListener('fetch', (event) => {
   if (hasScramjet && $scramjetController.shouldRoute(event)) {
+    const base = scramjetBase(new URL(event.request.url).pathname);
+    if (base) rememberClient(event.request.mode === 'navigate' ? event.resultingClientId : event.clientId, 'scramjet', base);
     event.respondWith($scramjetController.route(event).then(unisolate));
     return;
   }
   if (uvPrefix && event.request.url.startsWith(uvPrefix)) {
+    rememberClient(event.request.mode === 'navigate' ? event.resultingClientId : event.clientId, 'uv');
     uv ??= new UVServiceWorker();
     event.respondWith(uv.fetch(event).then(unisolate));
+    return;
+  }
+  const leaked = event.request.mode !== 'navigate' && /^https?:/.test(event.request.url) && !event.request.url.startsWith(location.origin + '/') && proxiedClients.get(event.clientId);
+  if (leaked && (leaked.engine === 'uv' ? uvPrefix : hasScramjet)) {
+    event.respondWith(throughEngine(event, leaked).catch((e) => new Response('Veil could not load ' + event.request.url + ': ' + (e && e.message), { status: 502 })));
     return;
   }
   if (event.request.method !== 'GET') return;

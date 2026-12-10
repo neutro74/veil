@@ -12,3 +12,6 @@ public/emulatorjs/
 .cache/
 data/
 .cache/webports/
+public/wax/
+
+curtain.json

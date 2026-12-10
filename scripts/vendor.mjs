@@ -77,14 +77,38 @@ function emit(key, buf, ext) {
   names[key] = name;
 }
 
+// Fixes to the engines' own files, applied as they are copied. Each must match exactly once, so an engine update
+// that changes the code fails the build instead of quietly dropping the fix.
+const PATCHES = {
+  // Scramjet's rewriter inserts its helpers ($scramjet$wrappostmessage(...), $scramjet$wrap(...)) at the start of an
+  // expression without a space, so minified `return(0,a.b)(c).postMessage(m)` became
+  // `return$scramjet$wrappostmessage(...)`: one undefined identifier, and the return was lost (PolyTrack on
+  // kodub.com crashed with "return$scramjet$wrappostmessage is not defined"). Put the space back after a keyword.
+  scramjet: [
+    [
+      'let{js:u,map:g,scramtag:d,errors:p}=n;',
+      'let{js:u,map:g,scramtag:d,errors:p}=n;u=(x=>{let R=/(?<![\\w$.])(return|typeof|void|delete|throw|case|new|yield|await|else|do|in|of|instanceof)(?=\\$scramjet(?:\\$|__))/g;if("string"==typeof x)return x.includes("$scramjet")?x.replace(R,"$1 "):x;let t=new TextDecoder().decode(x);return R.test(t)?(R.lastIndex=0,new TextEncoder().encode(t.replace(R,"$1 "))):x})(u);',
+    ],
+  ],
+};
+
 for (const [key, rel] of Object.entries(sources)) {
   const src = join(nm, rel);
   if (!existsSync(src)) throw new Error(`missing ${src}`);
-  emit(key, readFileSync(src), extname(rel) === '.wasm' ? '.wasm' : '.js');
+  let buf = readFileSync(src);
+  if (PATCHES[key]) {
+    let text = buf.toString('utf8');
+    for (const [from, to] of PATCHES[key]) {
+      if (text.split(from).length !== 2) throw new Error(`vendor: the ${key} patch no longer matches ${rel}; check it against the new version`);
+      text = text.replace(from, () => to);
+    }
+    buf = Buffer.from(text);
+  }
+  emit(key, buf, extname(rel) === '.wasm' ? '.wasm' : '.js');
 }
 
 const fill = (text, extra = {}) => text.replace(/\{\{(\w+)\}\}/g, (_, k) => {
-  const v = { ...names, ...extra, dir: DIR, uvPrefix: PREFIX.uv, codecEncode: codec.encode, codecDecode: codec.decode }[k];
+  const v = { ...names, ...extra, dir: DIR, uvPrefix: PREFIX.uv, sjPrefix: PREFIX.scramjet, codecEncode: codec.encode, codecDecode: codec.decode }[k];
   if (v === undefined) throw new Error(`template key ${k} has no value`);
   return v;
 });

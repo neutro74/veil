@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "trigger": "change-this-phrase",
+  "searchTrigger": "",
+  "sessionDays": 30,
+  "secureCookie": true,
+  "decoy": "blocked",
+  "search": "https://www.google.com/search?q=",
+  "decoyOnly": false,
+  "hosts": {
+    "example.com": { "decoy": "blocked", "trigger": "phrase-for-this-host" }
+  }
+}

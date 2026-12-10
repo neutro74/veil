@@ -177,7 +177,6 @@ third-party runtime. The play service worker provides COOP/COEP for the ones tha
 | Papers, Please | `dashiellbenton/ports` + `ports-data` | Removed the jsDelivr `<base>`; game.js/data load locally. |
 | Toasterball | `dashiellbenton/ports/toasterball` | Removed the jsDelivr `<base>` and set `CDN_BASE=""`; uses `play.html`. |
 | Mindustry | `khoichon.dev/mindustry-web/offlinemode/build` | Offline TeaVM build mirrored (HTML, mindustry.js, 700 assets). |
-| CS 1.6: Global Strike | `wasm.rip/files/gstrike` | WebXash client; the shard's default servers are dead, so use **Add custom server** with a WebXash server. |
 
 Not added: Cuphead (3.5 GB, current disk 7.8 GB free), Inscryption (1.4 GB; the filtered clone failed),
 Celeste (source-only, needs an emsdk build), Stardew Valley (build repo gone). No HL2DM/CS:S/TF2 lifts.
@@ -413,3 +412,182 @@ Descriptions were checked against the builds. The 1.6.4 modpacks' mod lists come
 NEI, Inventory Tweaks and Damage Indicators; Magic has no Ars Magica. Half-Life, Opposing Force and Blue Shift
 are labelled Xash3D, Deltarune its Butterscotch runner, Rocket League an unofficial port (it ships the game's
 own TAGame packages and maps).
+
+## Veil WaX (Beta) (2026-12-09)
+
+A Luau editor panel over a running Veilblox game: Veilblox Settings › "Enable Veil WaX (Beta)" (`webblox:settings`.wax,
+in `scripts/roblox/veil.patch`), then Ctrl+Shift+X (changeable) or the WaX button by Leave. It is an editor only:
+it never touches the player frame or the engine, and Run just says scripts don't run in games.
+
+- Panel: `src/components/games/Wax.svelte`, parts in `src/components/games/wax/` (Editor, Library, Chat, Settings,
+  InlineAsk, Menu, Code). Docked left/right (drag the inner edge) or floating (drag the title bar and edges);
+  widens by the chat's width when the chat opens. Menus and notices draw inside the panel so they show over a
+  full-screen game (`src/lib/wax/ui.svelte.js`).
+- State: `src/lib/wax/store.svelte.js`. Library (scripts, folders, tabs) is `syncedDoc('wax')`; panel prefs are
+  `shroud:wax` in localStorage.
+- Checker: Luau's own Analysis built to wasm (`scripts/wax/luau.cpp`, `scripts/wax/build-luau.mjs`, pinned commit,
+  `npm run vendor:wax`, needs emsdk at ~/.emsdk or EMSDK) into `public/wax/` (ignored). Old solver, as luau-lsp
+  runs Roblox's definitions (the new one reports "too complex"); `LuauTarjanChildLimit` raised to 15000 like
+  luau-lsp. GetService/FindService, FindFirstChildWhichIsA/OfClass and Instance.new get their class from the
+  string argument through our own magic functions; a 351-way overload or 377-way intersection in the
+  definitions is too complex for the checker. Hover uses the autocomplete (strict) module.
+- Definitions and docs come from luau-lsp (`globalTypes.None.d.luau`, `api-docs/*.json`); the definitions ship as
+  `roblox.json` because StaticDelivr only serves known text types. wasm (ours and StyLua's) goes through the
+  root service worker's raw fallback like every other `.wasm`.
+- Worker: `src/lib/wax/luau.worker.js` (analyser + StyLua), client `analyzer.js`. CodeMirror pieces in
+  `src/lib/wax/cm.js`: lint with "Fix with AI", typed completions with docs, hover, inline diff proposals
+  (Tab/Esc), inline suggestions (off by default; each pause is a model call).
+- Assistant: `src/lib/wax/ai.js` over `aiquick.complete` (Veil's model and keys). Ctrl+K edits in place; chat code
+  blocks Apply (as a reviewed diff), Insert or New script; "Write with AI" makes a named script.
+- Shared CodeMirror look moved to `src/lib/cmtheme.js`.
+
+## Bug pass after v0.58 (2026-12-09)
+
+Reports from Veil's chat: Murder Mystery 2 stuck at "Waiting for an available server" (only NDS seemed to load),
+Minecraft "blocked" at school, music stopping, Rocket League, CS 1.6 servers.
+
+- **Roblox: full specific servers.** Joining a friend (Friends/Home/profile Join, which follows them) or a row in
+  "Friends' servers" sends `/v1/join-game-instance` for that exact server. A full one answers status 22 (5 when it
+  has closed), and the engine polls every 2 s indefinitely, showing "Waiting for an available server". MM2 servers
+  hold 12 and are nearly always full; NDS servers rarely are. `robloxnet.js` now waits 15 s in line
+  (`FULL_SERVER_WAIT_MS`), or not at all for a closed server, then joins any server of the game. Statuses about
+  the server (0, 1, 5, 6, 10, 22) no longer make it drop the web identity for Roblox/Darwin for the session.
+  Verified with a full MM2 server, a closed one and a plain Play. The Pi and this host share one public IP, and
+  plain `/v1/join-game` gave MM2/Adopt Me/Brookhaven/Doors a server at once, as web and as Darwin.
+- **Minecraft blocked at school.** Each part was plain Eaglercraft HTML, served by GitHub as `text/plain` with
+  "eagler" in its first bytes, and the loader's title named the game. Parts are now raw-deflated (`z-NNN`, format
+  `z1` in meta.json; 23–60% smaller, no readable text), the loader names no game, checks each part's size and
+  reports a filter's block page in place of a part. Needs `DecompressionStream('deflate-raw')` (Chrome 103+).
+- **Music.** A failed YouTube piece mid-song ended the response short of its Content-Length, so playback stalled
+  or the song was skipped. `pieces()` resumes from the byte reached (4 tries, fresh URL after the first); after
+  headers the connection is destroyed instead of ended. The player resumes a song at its position on a network
+  error (3 times) before skipping. Verified byte-identical with 30% of transfers cut.
+- **Rocket League:** its matchmaker answers `{"error":"not allowed"}` to every origin but its own; card text
+  says online matchmaking isn't available. **CS 1.6:** the default WebXash servers are dead; a server address is
+  needed. **Baldi** logs jsDelivr 404s but loads.
+
+## Pi server: app + engine + Wax endpoints (2026-12-10)
+- The Funnel host `https://homelab.tail40e4e3.ts.net:8443` (→ `127.0.0.1:8790`) now serves the built app
+  itself (`STATIC=1`, `DIST=/opt/shroud/dist`) and the a18 engine at `/engine/a18wax/` (248 MB, `.bak` files
+  excluded). `engine.json` `cdnBase` is the absolute Funnel URL, so the same build also works from
+  StaticDelivr once CORS is present.
+- Static `sendFile` sends `access-control-allow-origin: *` and `cross-origin-resource-policy: cross-origin`
+  so the CDN-hosted page can fetch the wasm/rbxm cross-origin.
+- The deployed server is the working-tree `server/` (index.mjs + youtube.mjs), which imports `scripts/wax/*`;
+  those plus `vendor/luau-decompiler` are shipped by `tools/deploy-pi.sh`. That script keeps `dist/` and
+  `vendor/luau-decompiler/bin/` (the arm64 binary built on the Pi) across `--delete`, and writes the
+  `STATIC=1`/`DIST` drop-in. The unit's `MemoryMax` is 1G (a 16 MB bytecode plus its
+  `/tmp` output can exceed the old 512M cap).
+- The Rust decompiler is built on the Pi (`cargo build --release`, aarch64) and installed at
+  `vendor/luau-decompiler/bin/luau-decompiler-linux-arm64` (3,150,792 bytes, md5 f5112000…). `decompile.mjs`
+  picks `linux-arm64` from `process.arch`.
+- `service.mjs` now anchors `ROOT` to the module dir (not `process.cwd()`), because the unit runs in
+  `/var/lib/shroud`; `docs.json` comes from `dist/wax/docs.json`. `typecheck` degrades cleanly (no
+  `luau-analyze` on the Pi); `/wax/run` returns a clear 503 (no private `~/wax` toolchain, and `ProtectHome`).
+- `ORIGINS` now lists the CDN plus the Funnel host with and without `:8443`; the Wisp upgrade rejects other
+  WebSocket origins.
+- Verified publicly: `/`, `/games/roblox/`, `/games/roblox/player/`, `engine.json`, flags (1,473,871 B),
+  `docs.json`, wasm HEAD (103,930,397 B + CORS), rbxm (18,912,271 B), `POST /wax/decompile` returns source,
+  `POST /wax/properties` returns names, `POST /wax/typecheck` reports `unavailable`.
+- The shroud unit now sets `MemoryMax=1G` (a 16 MB bytecode plus its private `/tmp` output can exceed the old 512M cap).
+
+## Proxy fixes: PolyTrack on kodub.com (2026-12-10)
+
+PolyTrack (`kodub.com/apps/polytrack`, game frame `app-polytrack.kodub.com`) failed in both engines, for three
+separate reasons. Verified after the fixes by driving the car in each engine (72–73 km/h, timer running).
+
+- **Scramjet rewriter drops the space after a keyword.** Minified `return(0,r.gn)(this,h,"f").postMessage(m)` was
+  rewritten to `return$scramjet$wrappostmessage(...)`: one undefined identifier, and the `return` lost. Scramjet
+  2.1.0 is the newest release, so `scripts/vendor.mjs` patches its copy (`PATCHES.scramjet`): the rewritten JS
+  (string or bytes) gets the space back between a keyword and any `$scramjet$`/`$scramjet__` helper. The patch
+  must match exactly once, so a Scramjet update that changes the code fails the build.
+- **UV inside a proxied worker.** `uv-config.js` took the app folder from `self.location`, which in a proxied
+  worker is `<app>/~/p/<encoded>`, so the prefix became `~/p/~/p/` and every URL decoded to nothing (PolyTrack's
+  physics worker: "Failed to construct 'URL'"). It now cuts the worker's folder back to the app's. Affects any
+  site that uses a web worker under UV.
+- **Requests that skip the proxy.** CSS that a script adds to a `<style>` as a text node (webpack style-loader) is
+  not rewritten by Scramjet, so PolyTrack's `@font-face` went straight to kodub (CORS error here; a school filter
+  would block it). The root service worker (`scripts/templates/sw.js`) remembers which clients are proxied pages
+  from their requests through an engine, and sends a later direct cross-origin request from one of them (not a
+  navigation) through that page's engine.
+
+## Removed: CS 1.6: Global Strike (2026-12-10)
+
+The WebXash client loaded the game's files from its server, and every default server
+(`schoolrocks.lwledu.hk/cs16/*`) no longer resolves, so it could not start without a server address. Removed from
+`src/lib/gamebox.js`, the Games Shard's new list and the mirror (`public/play/g/gstrike/`).
+
+## Server gaps closed (2026-12-10, later)
+- **typecheck**: built `luau-analyze` for aarch64 on the Pi (`cmake -G Ninja`, 198 targets) and installed it at
+  `/opt/shroud/vendor/luau/luau-analyze`; `service.mjs` now defaults it to `--mode=strict` and accepts
+  `{strict:false}`. The same binary is built in the dev tree so local `waxService('/wax/typecheck')` works.
+  Verified: `local x: number = "s"` → `TypeError: Expected this to be 'number', but got 'string'`.
+- **/wax/run**: built `luau-compile` (arm64) and installed the runner under `/opt/shroud/wax`
+  (`toolchain/luau-src/build/luau-compile`, `tools/{bcencode.py,rbxmpatch.py,explorer_bootstrap.lua}`).
+  The unit sets `WAX_ROOT=/opt/shroud/wax`, `WAX_CACHE=/var/lib/shroud/wax-cache`, and
+  `ReadWritePaths=/opt/shroud/dist/engine/a18wax`. `run-job.mjs` now finds `dist/engine/a18wax`, swaps the rbxm
+  atomically (temp + rename, then chmod 0644 so UMask=0077 does not leave it 0600), and regenerates the three
+  files that describe it: `WebClient.fsindex.txt` length, `InExperience_checksum` (blake2b-512), and
+  `InExperiencePatchConfig.json` `LocalAssetHash` (md5). Verified by posting a job, checking md5/blake2b/fsindex
+  all matched the patched rbxm, then restoring the pristine files (md5 d65cb960…, size 18,912,271).
+  The client `runSource` path now drops the SW's cached `InExperience.rbxm` / fsindex / checksum / patch config
+  before reloading, so the reload actually loads the patched module (the ~100 MB wasm stays cached).
+- `tools/deploy-pi.sh` preserves `/vendor/luau`, `/vendor/luau-decompiler/bin`, and `/wax` across `--delete`
+  (host-built binaries/toolchain), in addition to `dist/`.
+- **Boot test against the Pi** (isolated Chrome on :9333, public Funnel URL): the app, service worker, engine
+  config, `WasmPlayer.js`, `WebClient.js`, `WebClient.wasm`, fsindex, `InExperience.rbxm`, configs, fonts and
+  shaders all loaded from the Pi; `window.Module` was live and the engine main loop was ticking. The join itself
+  stopped at Roblox `Error Code: 524` because `/home/davidc/wax/.rbxsession` is now stale (Roblox rotates
+  `.ROBLOSECURITY` on use); there is no fresh session in the test browser. This is a credential issue, not a
+  serving one.
+
+## Fresh Roblox session from Firefox + full join (2026-12-10)
+- The test session lives in `/home/davidc/wax/.rbxsession`. Refresh it from Firefox's cookie DB:
+  `~/.config/mozilla/firefox/fjfy4iwd.default-release/cookies.sqlite`, table `moz_cookies`,
+  `host='.roblox.com' AND name='.ROBLOSECURITY'` (copy `cookies.sqlite` + `-wal` + `-shm` to a temp dir
+  first; Firefox keeps the DB open). `https://users.roblox.com/v1/users/authenticated` confirmed
+  `neutro74roblox` (id 1576611594).
+- Roblox rotates `.ROBLOSECURITY` on use (the response carries a new `Set-Cookie`), so extract it
+  immediately before a test and do not "validate" it with a separate request. After a run, take the
+  rotated value back from the test browser's `webblox` IndexedDB (`kv` / `cookies`) instead of Firefox.
+- Harness gotcha: the cookie jar is origin-scoped. Injecting it on `about:blank` writes an opaque-origin
+  DB and the engine sees no session (join → `Error Code: 524`). Navigate to a same-origin page first
+  (`.../games/roblox/player/__clear__`), write the `webblox` IndexedDB, then navigate to the player.
+- **Full join verified against the Pi** (isolated Chrome, public Funnel URL): `WAXBOOT true`,
+  `WAXINIT keys=244`, `WAXRUN true BOOTOK`, and RemoteSpy logged live
+  `WAXREMOTE in RobloxReplicatedStorage... OnClientEvent` events. The app, WASM, rbxm and native job
+  loader all came from the Pi.
+
+## Curtain decoy gate + relay filtering (2026-12-10)
+- Renamed port of Interstellar's Masqr, adapted to Veil's raw `node:http` server: `server/curtain.mjs`,
+  decoy pages under `deploy/curtain/{blocked,maintenance}`, config `curtain.json` (gitignored) or
+  `CURTAIN_CONFIG`. Off unless `enabled:true`/`CURTAIN=1`. Auth is an HMAC-SHA256 cookie
+  (`expires.nonce.sig`, HttpOnly, SameSite=Lax, Secure behind the Funnel); the phrase is compared as
+  SHA-256 with `timingSafeEqual` and the client script only receives its length.
+- Endpoints while locked: `GET /__curtain.js`, `POST /__curtain/unlock`, `POST /__curtain/search`,
+  `GET /__curtain/asset/<decoy>/...`. `/health` and `/wisp/*` stay reachable (the relay has its own key
+  auth and is shared with the CDN build). Per-host `hosts[host] = {decoy, trigger, searchTrigger}`.
+- Production test on the Pi (enable → restart): `/` served the decoy, `/__curtain.js` exposed only
+  `n = 11`, wrong phrase 401, right phrase 200 + `Set-Cookie`, then `/` served the app; removing
+  `curtain.json` and restarting restored the app. Config left **absent/disabled**.
+- Relay filtering: `server/filtering.mjs` (adapted from Interstellar `src/filtering/*`) sets
+  `wisp.options.dns_method` to an AdGuard-DNS-filter + optional Cloudflare Families policy and
+  `allow_direct_ip=false`. Off unless `FILTER=1`; knobs `FILTER_ADS`, `FILTER_TRACKERS`,
+  `FILTER_FAMILIES` (default on), `FILTER_FAIL_CLOSED` (default off), `FILTER_LIST`. The list loads in
+  the background; blocked lookups close the stream (0.5.4 reports `NetworkError` rather than
+  `HostBlocked` because `lookup_ip` is caught before `ServerStream.setup`). 15/15 unit checks pass.
+- Attribution: `NOTICE` credits Interstellar (AGPL-3.0-or-later) for `server/curtain.mjs` and
+  `server/filtering.mjs`; Veil remains AGPL-3.0-only. `tools/deploy-pi.sh` now stages `NOTICE` and
+  preserves `/curtain.json` across `--delete`.
+- Repeatable checks: `npm run check:curtain` (12 checks) and `npm run check:filtering` (15 checks); sources in
+  `tests/curtain.mjs` and `tests/filtering.mjs`. Both pass.
+
+## Enabled on the Pi (2026-12-10)
+- Curtain is **on**: `/opt/shroud/curtain.json` (root:shroud, 0640), 30-day sessions, `blocked` decoy.
+  `/health`, `/wisp/*`, `/engine/*` and `/wax/*` stay reachable (the CDN build and the shared engine use them);
+  only the Pi-hosted app shell is gated. The trigger phrase lives only in that file, not in this repo.
+- Relay filtering is **on** via `/etc/systemd/system/shroud.service.d/filter.conf`
+  (`FILTER=1 FILTER_FAMILIES=1 FILTER_ADS=1 FILTER_TRACKERS=1`). At startup the AdGuard DNS list loaded
+  74,531 ad and 127,638 tracker domains. Tune in that drop-in (`FILTER_FAMILIES=0`, etc.) and restart.
+- Multi-Wisp fallback: `wispFallback` in settings, a Settings › Engine field plus per-relay health list;
+  `prepare()` probes candidates in order and pins the first that answers. Current app build uploaded.

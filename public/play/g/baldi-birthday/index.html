@@ -61,7 +61,8 @@ const mw = document.getElementById("unity-mobile-warning");
 
 
 
-const base = "https://cdn.jsdelivr.net/gh/woahhcrackers/BirthdayBashWeb@main/Build/";
+// Served from Veil: the build is mirrored next to this page (the data file in two parts).
+const base = "Build/";
 const name = "BirthdayBashWeb";
 
 
@@ -76,36 +77,18 @@ if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
   setTimeout(() => mw.style.display = "none", 5000);
 }
 
-const ex = async u => {
-  try { return (await fetch(u, { method: "HEAD" })).ok } catch { return false }
-};
-
-const parts = async ext => {
-  const out = [];
-
-  for (let i = 1; i < 100; i++) {
-    const p = `${base}${name}.${ext}.${String(i).padStart(3,"0")}`;
-    const r = await fetch(p, { method: "HEAD" });
-
-    if (r.status !== 200) break;
-
-    out.push(p);
-  }
-
-  return out;
-};
-
 const merge = async urls => {
-  const bufs = await Promise.all(urls.map(u => fetch(u).then(r => r.arrayBuffer())));
+  const bufs = await Promise.all(urls.map(async u => {
+    const r = await fetch(u);
+    if (!r.ok) throw new Error(u + ": HTTP " + r.status);
+    return r.arrayBuffer();
+  }));
   return URL.createObjectURL(new Blob(bufs));
 };
 
 (async () => {
-  let data = `${base}${name}.data`;
-  if (!(await ex(data))) data = await merge(await parts("data"));
-
-  let wasm = `${base}${name}.wasm`;
-  if (!(await ex(wasm))) wasm = await merge(await parts("wasm"));
+  const data = await merge([1, 2].map(i => `${base}${name}.data.${String(i).padStart(3, "0")}`));
+  const wasm = `${base}${name}.wasm`;
 
   const sc = document.createElement("script");
   sc.src = `${base}${name}.loader.js`;
