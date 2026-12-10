@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<script>globalThis.__VEIL_WISP__="wss://homelab.tail40e4e3.ts.net/wisp/";</script>
-				<meta charset="utf-8" />
+								<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="dark" />
 		<title>Veilblox</title>
@@ -75,15 +75,39 @@
   var embedded = window.parent !== window;
   window.__waxSeen = { lines: 0, q: 0, http: 0, seq: 0, emb: embedded };
   function mod() { return window.Module; }
+  // The engine's text input is the only host -> Lua channel. Focus it only while pushing text:
+  // a TextBox that holds focus eats WASD, camera and chat. The *_html_text_input_* names are engine exports.
+  var focusTimer = null;
+  function inputFn(name) {
+    var M = mod(); if (!M) return null;
+    try { if (typeof M['_' + name] === 'function') return M['_' + name]; } catch (e) {}
+    try { return M.cwrap ? M.cwrap(name, null, []) : null; } catch (e) { return null; }
+  }
+  function blurInput() {
+    clearTimeout(focusTimer); focusTimer = null;
+    var fn = inputFn('html_text_input_blur'); if (fn) try { fn(); } catch (e) {}
+  }
+  function holdInput() {
+    var fn = inputFn('html_text_input_focus'); if (fn) try { fn(); } catch (e) {}
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(blurInput, 1400);
+  }
   function pushText(text) {
     var M = mod(); if (!M || !M.cwrap) return false;
     try {
+      holdInput();
       var enc = new TextEncoder().encode(text);
       M.pendingBytes = enc;
       M.cwrap('on_virtual_text_changed', null, ['number', 'number', 'number'])(enc.length, enc.length, enc.length);
       return true;
     } catch (e) { return false; }
   }
+  // Tell the engine-side bootstrap whether the executor is on. With it off the hidden TextBox
+  // must not hold focus, or the game never sees WASD, the camera or chat.
+  function waxOnNow() { try { return JSON.parse(localStorage.getItem('webblox:settings') || '{}').wax === true; } catch (e) { return false; } }
+  function announceWax() { try { pushText('WX:' + JSON.stringify({ op: 'enabled', value: waxOnNow() })); } catch (e) {} }
+  var waxAnnounced = false;
+  addEventListener('storage', function (e) { if (e.key === 'webblox:settings') announceWax(); });
   // The engine clears the text input when it reads it; a single push can be overwritten by the
   // next reply. Queue and re-push each message for ~700 ms so the bootstrap's poll loop catches it.
   var outQ = [], outTimer = null, outText = '', outLeft = 0, outPause = 0;
@@ -157,6 +181,9 @@
     reply(id, { StatusCode: 404, Body: 'unsupported op ' + op, Headers: {} });
   }
   function localLine(line) {
+    // The bootstrap logs WAXBOOT once it is running and its TextBox has focus: that is the moment
+    // the executor flag can be delivered, so the TextBox is released immediately when it is off.
+    if (!waxAnnounced && line.indexOf('WAXBOOT') >= 0) { waxAnnounced = true; setTimeout(announceWax, 150); }
     if (line.indexOf('WAXHTTPQ ') >= 0) { window.__waxSeen.q++; window.__waxSeen.lastQ = line.slice(0, 220); }
     else if (line.indexOf('WAXHTTP ') >= 0) { window.__waxSeen.http++; }
     // Ring lines carry the engine's console prefix ("[6] 2026-... [FLog...] WAXHTTPQ ..."), so find
@@ -208,11 +235,13 @@
     } catch (e) {}
   }
   setInterval(flush, 25);
-  addEventListener('pointerdown', function () { try { var c = document.getElementById('canvas'); if (c) c.focus(); } catch (e) {} }, true);
+  addEventListener('pointerdown', function () { blurInput(); try { var c = document.getElementById('canvas'); if (c) c.focus(); } catch (e) {} }, true);
 
   addEventListener('message', function (e) {
     var d = e.data; if (!d) return;
+    if (d.__wax === 'wax') { announceWax(); return; }
     if (d.__wax === 'release') {
+      blurInput();
       try { document.exitPointerLock && document.exitPointerLock(); } catch (e2) {}
       try { var a = document.activeElement; a && a.blur && a.blur(); } catch (e3) {}
       return;
