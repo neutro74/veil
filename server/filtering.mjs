@@ -179,11 +179,15 @@ export async function resolveFamilies(host, timeoutMs = 3000) {
 
 /* ---------- policy ---------- */
 
-export function createHostnamePolicy({ adguard = null, families = false, failClosed = false, lookup = systemLookup } = {}) {
+const inAllowlist = (host, allow) => allow.some((domain) => host === domain || host.endsWith(`.${domain}`));
+
+export function createHostnamePolicy({ adguard = null, families = false, failClosed = false, lookup = systemLookup, allow = [] } = {}) {
   return async function checkHostname(rawHost) {
     const host = normalizeHostname(rawHost);
+    // Game/CDN domains are exempt: filtering a game's own telemetry should never break the game.
+    const exempt = inAllowlist(host, allow);
 
-    if (adguard) {
+    if (!exempt && adguard) {
       const verdict = adguard.check(host);
       if (verdict.unavailable) {
         if (failClosed) throw new LookupError(`AdGuard list not loaded, refusing ${host}`, 'FILTER_UNAVAILABLE');
@@ -193,7 +197,7 @@ export function createHostnamePolicy({ adguard = null, families = false, failClo
     }
 
     let addresses;
-    if (families) {
+    if (!exempt && families) {
       const answer = await resolveFamilies(host);
       if (answer.blocked) throw new LookupError(`${host} is blocked by Cloudflare Families`, 'BLOCKED', 'families');
       if (answer.nxdomain) throw new LookupError(`${host} does not exist`, 'NXDOMAIN');
@@ -223,6 +227,8 @@ export function setupFiltering({ wisp, log = console.log, warn = console.warn } 
   const families = envOn('FILTER_FAMILIES', true);
   const categories = { ads: envOn('FILTER_ADS', true), trackers: envOn('FILTER_TRACKERS', true) };
   const failClosed = envOn('FILTER_FAIL_CLOSED', false);
+  const allow = String(process.env.FILTER_ALLOW || 'roblox.com,rbxcdn.com')
+    .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (!families && !categories.ads && !categories.trackers) return { active: false, policy: null };
 
   wisp.options.allow_direct_ip = false;
@@ -231,8 +237,8 @@ export function setupFiltering({ wisp, log = console.log, warn = console.warn } 
     : null;
   if (adguard) adguard.start().catch(() => {});
 
-  const policy = createHostnamePolicy({ adguard, families, failClosed });
+  const policy = createHostnamePolicy({ adguard, families, failClosed, allow });
   wisp.options.dns_method = policy;
-  log(`filter: on (Families ${families ? 'on' : 'off'}, ads ${categories.ads ? 'on' : 'off'}, trackers ${categories.trackers ? 'on' : 'off'})`);
+  log(`filter: on (Families ${families ? 'on' : 'off'}, ads ${categories.ads ? 'on' : 'off'}, trackers ${categories.trackers ? 'on' : 'off'}; allow ${allow.join(',') || 'none'})`);
   return { active: true, adguard, families, policy };
 }

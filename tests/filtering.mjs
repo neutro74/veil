@@ -46,6 +46,10 @@ try {
 
 ok('isPublicAddress', isPublicAddress('1.1.1.1') && !isPublicAddress('192.168.1.1') && !isPublicAddress('::1'));
 
+const blocker = { check: () => ({ blocked: true, category: 'ads' }) };
+const allowPolicy = createHostnamePolicy({ adguard: blocker, allow: ['roblox.com'], lookup: async () => ['1.2.3.4'] });
+ok('allowlist exempts roblox', (await allowPolicy('ecsv2.roblox.com')) === '1.2.3.4');
+
 const fakeWisp = { options: { allow_direct_ip: true } };
 process.env.FILTER = '1';
 process.env.FILTER_FAMILIES = '0';
