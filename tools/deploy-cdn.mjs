@@ -13,7 +13,8 @@ const args = Object.fromEntries(
 const repo = args.repo || 'neutro74/veil';
 const wisp = args.wisp || process.env.VITE_WISP || '';
 const tag = args.tag || '';
-const host = args.host || process.env.VITE_WAX_HOST || '';
+const host = (args.host || process.env.VITE_WAX_HOST || '').replace(/\/$/, '');
+if (host && !/^https?:\/\/[^/]+/.test(host)) throw new Error('deploy-cdn: --host must be an absolute http(s) origin');
 if (!wisp) console.warn('deploy-cdn: no --wisp given; visitors will have to enter a relay in Settings > Engine');
 
 const run = (cmd, argv, opts = {}) => execFileSync(cmd, argv, { stdio: 'inherit', cwd: root, ...opts });

@@ -5,12 +5,12 @@
 # usage: sh tools/release.sh v0.17
 set -e
 TAG=${1:?usage: release.sh vX.Y}
-HOST=${PI_HOST:-homelab.local}
+PI=${PI_HOST:-homelab.local}
 REPO=${REPO:-neutro74/veil}
 WISP=${WISP:-wss://homelab.tail40e4e3.ts.net/wisp/}
-HOST=${HOST:-https://homelab.tail40e4e3.ts.net:8443}
+WAX_ORIGIN=${WAX_ORIGIN:-https://homelab.tail40e4e3.ts.net:8443}
 cd "$(dirname "$0")/.."
-node tools/deploy-cdn.mjs --repo "$REPO" --wisp "$WISP" --host "$HOST" --tag "$TAG" >/dev/null
+node tools/deploy-cdn.mjs --repo "$REPO" --wisp "$WISP" --host "$WAX_ORIGIN" --tag "$TAG" >/dev/null
 (cd build/cdn && git push -q origin cdn && git push -q -f origin "$TAG")
 URL="https://cdn.staticdelivr.com/gh/$REPO/$TAG/index.html"
 for i in $(seq 1 40); do
@@ -33,5 +33,5 @@ notes = [l.strip() for l in log.splitlines() if l.strip()][:15]
 print(json.dumps({'version': tag, 'url': url, 'at': int(time.time() * 1000), 'commit': head, 'notes': notes}))
 PY
 )
-printf '%s' "$JSON" | ssh "$HOST" "sudo tee /var/lib/shroud/data/latest.json >/dev/null && sudo chown shroud:shroud /var/lib/shroud/data/latest.json && sudo chmod 600 /var/lib/shroud/data/latest.json"
+printf '%s' "$JSON" | ssh "$PI" "sudo tee /var/lib/shroud/data/latest.json >/dev/null && sudo chown shroud:shroud /var/lib/shroud/data/latest.json && sudo chmod 600 /var/lib/shroud/data/latest.json"
 echo "released $TAG: $URL"
