@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<script>globalThis.__VEIL_WISP__="wss://homelab.tail40e4e3.ts.net/wisp/";</script>
-						<meta charset="utf-8" />
+		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="dark" />
 		<title>Veilblox</title>
@@ -65,5 +65,162 @@
 			<span id="proxyenabled"></span>
 		</div>
 	<script src="perf.js"></script>
+<script>
+/* WaX bridge. Embedded (Veil iframe): the frame is Document-Isolation-Policy, so the parent cannot touch
+   window.Module; this relays the 0x60000000 log ring as {__wax:'lines'}, and the parent services WAXHTTP.
+   Top-level (the bare player): there is no parent, so this services WAXHTTPQ itself (WebSocket, asset/data URL,
+   simple HTTP) and pushes replies/WS messages back into the engine's text input. */
+(function () {
+  var A = 0x60000000, last = 0, dec = new TextDecoder();
+  var embedded = window.parent !== window;
+  window.__waxSeen = { lines: 0, q: 0, http: 0, seq: 0, emb: embedded };
+  function mod() { return window.Module; }
+  function pushText(text) {
+    var M = mod(); if (!M || !M.cwrap) return false;
+    try {
+      var enc = new TextEncoder().encode(text);
+      M.pendingBytes = enc;
+      M.cwrap('on_virtual_text_changed', null, ['number', 'number', 'number'])(enc.length, enc.length, enc.length);
+      return true;
+    } catch (e) { return false; }
+  }
+  // The engine clears the text input when it reads it; a single push can be overwritten by the
+  // next reply. Queue and re-push each message for ~700 ms so the bootstrap's poll loop catches it.
+  var outQ = [], outTimer = null, outText = '', outLeft = 0, outPause = 0;
+  function pump() {
+    if (outPause > 0) { outPause--; return; }
+    if (!outText) {
+      if (!outQ.length) { clearInterval(outTimer); outTimer = null; return; }
+      outText = outQ.shift(); outLeft = 12;
+    }
+    pushText(outText);
+    if (--outLeft <= 0) { outText = ''; outPause = 5; } // 5 ticks (~300 ms) lets the poll clear the box
+  }
+  function queue(text) { outQ.push(text); if (!outTimer) outTimer = setInterval(pump, 60); }
+
+  function toHex(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0'); return s; }
+  function fromHex(h) { var a = new Uint8Array(h.length >> 1); for (var i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
+  function toB64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function fromB64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function mimeOf(b) {
+    if (b.length > 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+    if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+    if (b.length > 4 && String.fromCharCode(b[0], b[1], b[2], b[3]) === 'GIF8') return 'image/gif';
+    if (b.length > 12 && String.fromCharCode(b[0], b[1], b[2], b[3]) === 'RIFF' && String.fromCharCode(b[8], b[9], b[10], b[11]) === 'WEBP') return 'image/webp';
+    return 'application/octet-stream';
+  }
+
+  var reqs = {}, socks = {};
+  function reply(id, obj) { window.__waxSeen.replies = (window.__waxSeen.replies || 0) + 1; queue('R' + id + ':' + toHex(new TextEncoder().encode(JSON.stringify(obj)))); }
+  function handleSimple(id, o) {
+    var url = o.Url || o.url || '', method = o.Method || o.method || 'GET';
+    var body = o.Body || o.body || '';
+    fetch(url, { method: method, headers: o.Headers || o.headers || {}, body: (method === 'GET' || method === 'HEAD') ? undefined : body })
+      .then(function (r) { return r.text().then(function (t) { reply(id, { StatusCode: r.status, Body: t, Headers: {} }); }); })
+      .catch(function (e) { reply(id, { StatusCode: 0, Body: String((e && e.message) || e), Headers: {} }); });
+  }
+  function handleRequest(id, op, body) {
+    if (op === 'ws_open') {
+      var sp = body.indexOf('|'), wid = body.slice(0, sp), url = body.slice(sp + 1), sock;
+      try { sock = new WebSocket(url); sock.binaryType = 'arraybuffer'; window.__waxSeen.wsCreated = (window.__waxSeen.wsCreated || 0) + 1; } catch (e) { window.__waxSeen.wsErr = String((e && e.message) || e); reply(id, { StatusCode: 0, Body: window.__waxSeen.wsErr, Headers: {} }); return; }
+      socks[wid] = sock;
+      sock.onopen = function () { window.__waxSeen.opened = url; reply(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} }); };
+      sock.onerror = function () { window.__waxSeen.wsFailed = (window.__waxSeen.wsFailed || 0) + 1; try { reply(id, { StatusCode: 0, Body: 'websocket error', Headers: {} }); } catch (e) {} };
+      sock.onclose = function () { delete socks[wid]; queue('WSC' + wid + ':'); };
+      sock.onmessage = function (ev) {
+        try {
+          var data = typeof ev.data === 'string' ? new TextEncoder().encode(ev.data) : new Uint8Array(ev.data);
+          window.__waxSeen.wsMsg = (window.__waxSeen.wsMsg || 0) + 1; window.__waxSeen.lastWs = 'WS' + wid + ':' + toHex(data);
+          queue('WS' + wid + ':' + toHex(data));
+        } catch (e) { window.__waxSeen.wsMsgErr = String((e && e.message) || e); }
+      };
+      return;
+    }
+    if (op === 'ws_send') {
+      var sp2 = body.indexOf('|'), wid2 = body.slice(0, sp2), s2 = socks[wid2];
+      if (!s2) { reply(id, { StatusCode: 404, Body: 'socket not found', Headers: {} }); return; }
+      try { s2.send(fromB64(body.slice(sp2 + 1) || '')); reply(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} }); }
+      catch (e) { reply(id, { StatusCode: 0, Body: String((e && e.message) || e), Headers: {} }); }
+      return;
+    }
+    if (op === 'ws_close') {
+      var s3 = socks[body];
+      if (s3) { try { s3.close(); } catch (e) {} delete socks[body]; }
+      reply(id, { StatusCode: 200, Body: '{"ok":true}', Headers: {} });
+      return;
+    }
+    if (op === 'asset') {
+      var bytes = fromHex(body);
+      reply(id, { StatusCode: 200, Body: JSON.stringify({ url: 'data:' + mimeOf(bytes) + ';base64,' + toB64(bytes) }), Headers: {} });
+      return;
+    }
+    reply(id, { StatusCode: 404, Body: 'unsupported op ' + op, Headers: {} });
+  }
+  function localLine(line) {
+    if (line.indexOf('WAXHTTPQ ') >= 0) { window.__waxSeen.q++; window.__waxSeen.lastQ = line.slice(0, 220); }
+    else if (line.indexOf('WAXHTTP ') >= 0) { window.__waxSeen.http++; }
+    // Ring lines carry the engine's console prefix ("[6] 2026-... [FLog...] WAXHTTPQ ..."), so find
+    // the marker rather than anchoring at the start.
+    var qk = line.indexOf('WAXHTTPQ ');
+    if (qk >= 0) {
+      var parts = line.slice(qk + 9).trim().split(/\s+/);
+      if (parts.length < 3) return;
+      var id = parts[0], a = +parts[1], b = parts.slice(2).join(' ');
+      var q = reqs[id];
+      if (!q) { reqs[id] = { n: a, op: b, parts: {}, got: 0 }; return; }
+      q.parts[a] = b; q.got++;
+      if (q.got >= q.n) {
+        var body = '';
+        for (var i = 1; i <= q.n; i++) body += q.parts[i] || '';
+        var op = q.op;
+        delete reqs[id];
+        handleRequest(id, op, body);
+      }
+      return;
+    }
+    var hk = line.indexOf('WAXHTTP ');
+    if (hk >= 0) {
+      var rest = line.slice(hk + 8).trim();
+      var sp = rest.indexOf(' ');
+      if (sp < 0) return;
+      var rid = rest.slice(0, sp), payload = rest.slice(sp + 1);
+      try { handleSimple(rid, JSON.parse(payload)); } catch (e) { reply(rid, { StatusCode: 0, Body: 'bad request', Headers: {} }); }
+    }
+  }
+  function flush() {
+    var M = mod(); if (!M || !M.HEAPU32 || !M.HEAPU8) return;
+    try {
+      var u = M.HEAPU32, b = M.HEAPU8;
+      var seq = Atomics.load(u, A >> 2);
+      if (seq === last) return;
+      var w = Atomics.load(u, (A + 4) >> 2);
+      var diff = (seq - last) | 0, count = Math.min(diff > 0 ? diff : 4096, 4096), lines = [];
+      for (var i = count - 1; i >= 0; i--) {
+        var idx = (w - 1 - i + 4096) % 4096, o = A + 16 + idx * 2048, n = Atomics.load(u, o >> 2);
+        if (n <= 0 || n >= 2044) continue;
+        try { lines.push(dec.decode(new Uint8Array(b.subarray(o + 4, o + 4 + n)))); } catch (e) {}
+      }
+      last = seq;
+      window.__waxSeen.lines += lines.length; window.__waxSeen.seq = seq;
+      if (!lines.length) return;
+      if (embedded) window.parent.postMessage({ __wax: 'lines', lines: lines }, '*');
+      else for (var j = 0; j < lines.length; j++) localLine(lines[j]);
+    } catch (e) {}
+  }
+  setInterval(flush, 25);
+  addEventListener('pointerdown', function () { try { var c = document.getElementById('canvas'); if (c) c.focus(); } catch (e) {} }, true);
+
+  addEventListener('message', function (e) {
+    var d = e.data; if (!d) return;
+    if (d.__wax === 'release') {
+      try { document.exitPointerLock && document.exitPointerLock(); } catch (e2) {}
+      try { var a = document.activeElement; a && a.blur && a.blur(); } catch (e3) {}
+      return;
+    }
+    if (d.__wax !== 'push' || typeof d.text !== 'string') return;
+    pushText(d.text);
+  });
+})();
+</script>
 </body>
 </html>

@@ -1,8 +1,17 @@
 {
  "id": "mc-mod-ultimate",
  "name": "Minecraft 1.6.4 Ultimate",
+ "format": "z1",
  "bytes": 71267393,
- "parts": 9,
+ "sizes": [
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  4778302
+ ],
  "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/ultimate.zip",
- "built": 1796665186315
+ "built": 1796836346360
 }

@@ -83,89 +83,159 @@
  "mc-1122": {
   "id": "mc-1122",
   "name": "Minecraft 1.12.2",
+  "format": "z1",
   "bytes": 23086806,
-  "parts": 3,
+  "sizes": [
+   8388608,
+   8388608,
+   1054657
+  ],
   "source": "https://cdn.eaglercraft.net/objects/dl/1.12.2/eaglercraft1-12-wasm-62da5f39.zip",
-  "built": 1796664231126
+  "built": 1796836343291
  },
  "mc-152": {
   "id": "mc-152",
   "name": "Minecraft 1.5.2",
+  "format": "z1",
   "bytes": 23536015,
-  "parts": 3,
+  "sizes": [
+   8388608,
+   1113280
+  ],
   "source": "https://cdn.eaglercraft.net/objects/dl/1.5.2/Eaglercraft_1.5.2-sp2.01_Offline.zip",
-  "built": 1796664231901
+  "built": 1796836343933
  },
  "mc-188": {
   "id": "mc-188",
   "name": "Minecraft 1.8.8",
+  "format": "z1",
   "bytes": 16767120,
-  "parts": 2,
+  "sizes": [
+   8388608,
+   4555086
+  ],
   "source": "https://cdn.eaglercraft.net/objects/dl/1.8.8/eaglercraft1-8-wasm-62da5f39.zip",
-  "built": 1796664230382
+  "built": 1796836342515
  },
  "mc-263": {
   "id": "mc-263",
   "name": "Minecraft 26.3",
+  "format": "z1",
   "bytes": 79422309,
-  "parts": 10,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   2409184
+  ],
   "source": "https://cdn.eaglercraft.net/objects/dl/26.3/eaglercraft26-3-6eda6918.zip",
-  "built": 1796663821621
+  "built": 1796836341941
  },
  "mc-mod-explore": {
   "id": "mc-mod-explore",
   "name": "Minecraft 1.6.4 Explore",
+  "format": "z1",
   "bytes": 62885225,
-  "parts": 8,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   6681078
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/explore.zip",
-  "built": 1796667109357
+  "built": 1796836353090
  },
  "mc-mod-lite": {
   "id": "mc-mod-lite",
   "name": "Minecraft 1.6.4 Lite",
+  "format": "z1",
   "bytes": 39529689,
-  "parts": 5,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   5390079
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/lite.zip",
-  "built": 1796667442188
+  "built": 1796836354467
  },
  "mc-mod-magic": {
   "id": "mc-mod-magic",
   "name": "Minecraft 1.6.4 Magic",
+  "format": "z1",
   "bytes": 44971701,
-  "parts": 6,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   1211925
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/magic.zip",
-  "built": 1796665622606
+  "built": 1796836347936
  },
  "mc-mod-skyfactory": {
   "id": "mc-mod-skyfactory",
   "name": "Minecraft 1.6.4 SkyFactory",
+  "format": "z1",
   "bytes": 40931273,
-  "parts": 5,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   6476537
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/skyfactory.zip",
-  "built": 1796666394131
+  "built": 1796836350905
  },
  "mc-mod-tech": {
   "id": "mc-mod-tech",
   "name": "Minecraft 1.6.4 Tech",
+  "format": "z1",
   "bytes": 44680777,
-  "parts": 6,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   992540
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/tech.zip",
-  "built": 1796666006979
+  "built": 1796836349492
  },
  "mc-mod-ultimate": {
   "id": "mc-mod-ultimate",
   "name": "Minecraft 1.6.4 Ultimate",
+  "format": "z1",
   "bytes": 71267393,
-  "parts": 9,
+  "sizes": [
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   8388608,
+   4778302
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/ultimate.zip",
-  "built": 1796665186315
+  "built": 1796836346360
  },
  "mc-mod-vanilla": {
   "id": "mc-mod-vanilla",
   "name": "Minecraft 1.6.4 Vanilla",
+  "format": "z1",
   "bytes": 14287769,
-  "parts": 2,
+  "sizes": [
+   8388608,
+   2641837
+  ],
   "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/vanilla.zip",
-  "built": 1796664109656
+  "built": 1796836354961
  }
 }

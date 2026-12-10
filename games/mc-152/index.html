@@ -3,12 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Minecraft 1.5.2</title>
+<title>Loading</title>
 <style>
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #0b0c10; color: #e9e9f1; font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
   #w { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
-  #n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   #t { width: min(320px, 70vw); height: 4px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
   #b { display: block; width: 0; height: 100%; border-radius: inherit; background: #e9e9f1; transition: width .2s ease; }
   #p { color: #9c9eb0; font-variant-numeric: tabular-nums; }
@@ -19,48 +18,55 @@
 </head>
 <body>
 <div id="w">
-  <div id="n">Minecraft 1.5.2</div>
   <div id="t"><i id="b"></i></div>
   <div id="p">0%</div>
   <div id="e"></div>
 </div>
 <script>
 (() => {
-  const NAME = "Minecraft 1.5.2";
-  const PARTS = 3;
+  const SIZES = [8388608,1113280];
+  const PACKED = SIZES.reduce((a, b) => a + b, 0);
   const TOTAL = 23536015;
   const $ = (id) => document.getElementById(id);
   const post = (m) => { try { if (parent !== window) parent.postMessage(m, '*'); } catch {} };
   let done = 0;
   const fail = (e) => { document.body.classList.add('failed'); $('e').textContent = e.message || String(e); };
+  const BLOCKED = 'Part of the game came back changed, so the network you are on (a school or work filter) is most likely blocking the download. Try again later or on another network.';
   // A part can fail now and then (a mirror resets the transfer); one lost part must not end the whole load.
   const part = async (i) => {
+    let changed = false;
     for (let attempt = 1; ; attempt++) {
       try {
-        const r = await fetch('part-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
-        if (!r.ok) throw new Error('part ' + i + ': HTTP ' + r.status);
-        return await r.blob();
+        const r = await fetch('z-' + String(i).padStart(3, '0'), { cache: attempt > 1 ? 'reload' : 'force-cache' });
+        if (!r.ok) throw new Error('Download failed (part ' + (i + 1) + ', HTTP ' + r.status + ').');
+        const b = await r.blob();
+        if (b.size === SIZES[i]) return b;
+        changed = true;
+        throw new Error(BLOCKED);
       } catch (e) {
-        if (attempt >= 4) throw e;
+        if (attempt >= 4) throw changed ? new Error(BLOCKED) : e;
         await new Promise((res) => setTimeout(res, 700 * attempt));
       }
     }
   };
   (async () => {
+    if (typeof DecompressionStream !== 'function') throw new Error('This browser is too old to open this game. Update Chrome and try again.');
     const chunks = [];
-    for (let i = 0; i < PARTS; i++) {
+    for (let i = 0; i < SIZES.length; i++) {
       const b = await part(i);
       done += b.size;
       chunks.push(b);
-      const pct = Math.min(99, Math.floor((done / TOTAL) * 100));
+      const pct = Math.min(99, Math.floor((done / PACKED) * 100));
       $('b').style.width = pct + '%';
       $('p').textContent = pct + '%';
-      post({ veil: 'game-progress', done, total: TOTAL });
+      post({ veil: 'game-progress', done, total: PACKED });
     }
+    const html = await new Response(new Blob(chunks).stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    if (html.size !== TOTAL) throw new Error(BLOCKED);
     post({ veil: 'game-ready' });
     $('b').style.width = '100%';
     $('p').textContent = '100%';
-    location.replace(URL.createObjectURL(new Blob(chunks, { type: 'text/html' })));
+    location.replace(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
   })().catch(fail);
 })();
 </script>

@@ -1,8 +1,18 @@
 {
  "id": "mc-263",
  "name": "Minecraft 26.3",
+ "format": "z1",
  "bytes": 79422309,
- "parts": 10,
+ "sizes": [
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  2409184
+ ],
  "source": "https://cdn.eaglercraft.net/objects/dl/26.3/eaglercraft26-3-6eda6918.zip",
- "built": 1796663821621
+ "built": 1796836341941
 }

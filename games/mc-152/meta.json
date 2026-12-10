@@ -1,8 +1,12 @@
 {
  "id": "mc-152",
  "name": "Minecraft 1.5.2",
+ "format": "z1",
  "bytes": 23536015,
- "parts": 3,
+ "sizes": [
+  8388608,
+  1113280
+ ],
  "source": "https://cdn.eaglercraft.net/objects/dl/1.5.2/Eaglercraft_1.5.2-sp2.01_Offline.zip",
- "built": 1796664231901
+ "built": 1796836343933
 }

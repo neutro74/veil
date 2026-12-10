@@ -1,8 +1,15 @@
 {
  "id": "mc-mod-magic",
  "name": "Minecraft 1.6.4 Magic",
+ "format": "z1",
  "bytes": 44971701,
- "parts": 6,
+ "sizes": [
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  1211925
+ ],
  "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/magic.zip",
- "built": 1796665622606
+ "built": 1796836347936
 }

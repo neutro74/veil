@@ -1,8 +1,12 @@
 {
  "id": "mc-mod-vanilla",
  "name": "Minecraft 1.6.4 Vanilla",
+ "format": "z1",
  "bytes": 14287769,
- "parts": 2,
+ "sizes": [
+  8388608,
+  2641837
+ ],
  "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/vanilla.zip",
- "built": 1796664109656
+ "built": 1796836354961
 }

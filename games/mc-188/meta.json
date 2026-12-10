@@ -1,8 +1,12 @@
 {
  "id": "mc-188",
  "name": "Minecraft 1.8.8",
+ "format": "z1",
  "bytes": 16767120,
- "parts": 2,
+ "sizes": [
+  8388608,
+  4555086
+ ],
  "source": "https://cdn.eaglercraft.net/objects/dl/1.8.8/eaglercraft1-8-wasm-62da5f39.zip",
- "built": 1796664230382
+ "built": 1796836342515
 }

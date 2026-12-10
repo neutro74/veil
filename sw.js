@@ -17,7 +17,7 @@ function load(...files) {
   }
   return true;
 }
-const hasUV = load('a/24c817c4fe.js', 'a/b15ac81873.js', 'a/bdaf47b5db.js');
+const hasUV = load('a/24c817c4fe.js', 'a/b157d5c2a7.js', 'a/bdaf47b5db.js');
 const hasScramjet = load('a/8053097259.js');
 
 // Ultraviolet starts its bare-mux client on construction, so it waits until a UV page is opened.
@@ -112,6 +112,70 @@ async function cacheFirst(request, produce) {
   return r;
 }
 
+// A proxied page sometimes reaches a site directly: the engines miss URLs inside CSS that a script adds to a <style>
+// as a text node (webpack's style-loader: PolyTrack's @font-face on kodub.com), and the odd fetch from a worker.
+// Those requests skip the proxy, so they fail on CORS or are blocked by the school filter. This worker sees them
+// (it controls the proxied page) and sends them through the page's own engine. Clients are known as proxied from
+// their earlier requests through an engine; respondWith has to be decided at once, so that is kept here.
+const SJ_PREFIX = SCOPE + '~/q/';
+const encodeUrl = function (str) {
+    if (!str) return str;
+    var k = 'EsU8NUqgr03m0waH';
+    var b = new TextEncoder().encode(String(str));
+    var o = '';
+    for (var i = 0; i < b.length; i++) o += String.fromCharCode(b[i] ^ k.charCodeAt(i % k.length));
+    return btoa(o).split('+').join('-').split('/').join('_').split('=').join('');
+  };
+const decodeUrl = function (str) {
+    if (!str) return str;
+    var k = 'EsU8NUqgr03m0waH';
+    var parts = String(str).split('?');
+    var s = decodeURIComponent(parts[0]).split('-').join('+').split('_').join('/');
+    while (s.length % 4) s += '=';
+    var bin;
+    try {
+      bin = atob(s);
+    } catch (e) {
+      return str;
+    }
+    var b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i) ^ k.charCodeAt(i % k.length);
+    return new TextDecoder().decode(b) + (parts.length > 1 ? '?' + parts.slice(1).join('?') : '');
+  };
+const proxiedClients = new Map();
+function rememberClient(id, engine, base) {
+  if (!id) return;
+  proxiedClients.delete(id);
+  proxiedClients.set(id, { engine, base });
+  if (proxiedClients.size > 500) proxiedClients.delete(proxiedClients.keys().next().value);
+}
+// Scramjet's addresses are <prefix><instance>/<frame>/<encoded URL>: a leaked request reuses its page's first two.
+function scramjetBase(pathname) {
+  if (!pathname.startsWith(SJ_PREFIX)) return null;
+  const [a, b] = pathname.slice(SJ_PREFIX.length).split('/');
+  return a && b ? `${SJ_PREFIX}${a}/${b}/` : null;
+}
+async function throughEngine(event, p) {
+  const req = event.request;
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
+  if (p.engine === 'uv') {
+    uv ??= new UVServiceWorker();
+    const url = uvPrefix + self.__uv$config.encodeUrl(req.url);
+    const init = { method: req.method, headers: req.headers, body, mode: req.mode, credentials: req.credentials, cache: req.cache, redirect: req.redirect, referrer: req.referrer, integrity: req.integrity };
+    return unisolate(await uv.fetch({ request: new Request(url, init), clientId: event.clientId }));
+  }
+  // The page's real origin goes along as the initiator, as Scramjet does for its own requests.
+  let io = '';
+  try {
+    const client = await self.clients.get(event.clientId);
+    const path = new URL(client.url).pathname;
+    io = new URL(decodeUrl(path.slice(p.base.length))).origin;
+  } catch {}
+  const url = location.origin + p.base + encodeUrl(req.url) + (io ? '?%24io=' + encodeURIComponent(io) : '');
+  const request = { url, referrer: req.referrer, destination: req.destination, mode: req.mode, method: req.method, body, cache: req.cache, headers: req.headers };
+  return unisolate(await $scramjetController.route({ request, clientId: event.clientId }));
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) =>
   event.waitUntil(
@@ -138,12 +202,20 @@ function unisolate(r) {
 
 self.addEventListener('fetch', (event) => {
   if (hasScramjet && $scramjetController.shouldRoute(event)) {
+    const base = scramjetBase(new URL(event.request.url).pathname);
+    if (base) rememberClient(event.request.mode === 'navigate' ? event.resultingClientId : event.clientId, 'scramjet', base);
     event.respondWith($scramjetController.route(event).then(unisolate));
     return;
   }
   if (uvPrefix && event.request.url.startsWith(uvPrefix)) {
+    rememberClient(event.request.mode === 'navigate' ? event.resultingClientId : event.clientId, 'uv');
     uv ??= new UVServiceWorker();
     event.respondWith(uv.fetch(event).then(unisolate));
+    return;
+  }
+  const leaked = event.request.mode !== 'navigate' && /^https?:/.test(event.request.url) && !event.request.url.startsWith(location.origin + '/') && proxiedClients.get(event.clientId);
+  if (leaked && (leaked.engine === 'uv' ? uvPrefix : hasScramjet)) {
+    event.respondWith(throughEngine(event, leaked).catch((e) => new Response('Veil could not load ' + event.request.url + ': ' + (e && e.message), { status: 502 })));
     return;
   }
   if (event.request.method !== 'GET') return;

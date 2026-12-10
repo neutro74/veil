@@ -1,8 +1,14 @@
 {
  "id": "mc-mod-lite",
  "name": "Minecraft 1.6.4 Lite",
+ "format": "z1",
  "bytes": 39529689,
- "parts": 5,
+ "sizes": [
+  8388608,
+  8388608,
+  8388608,
+  5390079
+ ],
  "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/lite.zip",
- "built": 1796667442188
+ "built": 1796836354467
 }

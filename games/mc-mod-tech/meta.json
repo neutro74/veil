@@ -1,8 +1,15 @@
 {
  "id": "mc-mod-tech",
  "name": "Minecraft 1.6.4 Tech",
+ "format": "z1",
  "bytes": 44680777,
- "parts": 6,
+ "sizes": [
+  8388608,
+  8388608,
+  8388608,
+  8388608,
+  992540
+ ],
  "source": "https://archive.org/download/eagler-modpack-1.6.4-first-snapshot/tech.zip",
- "built": 1796666006979
+ "built": 1796836349492
 }
