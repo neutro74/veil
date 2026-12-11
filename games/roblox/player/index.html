@@ -66,6 +66,180 @@
 		</div>
 	<script src="perf.js"></script>
 <script>
+/* Mouse. Roblox takes a pointer lock for every right-button camera drag and lets go on release, and Chrome shows
+   "Press Esc to show your cursor" on each lock (it only stays quiet after a notice that ran its full time). Here
+   the page takes one real lock on the first click into the game and keeps it, so the notice shows once:
+   - The engine never sees the real lock. pointerLockElement reports the canvas only while the engine itself
+     asked for a lock (right-drag, shift lock, first person); its requests and exits just flip that report.
+   - While the page holds the lock, the browser hides its cursor and sends only movement. The page keeps a cursor
+     position from that movement (clamped to the canvas), draws Roblox's arrow there, and every mouse event's
+     clientX/Y, pageX/Y, x/y, offsetX/Y and screenX/Y read that position, so menus, buttons and dragging work.
+   - Esc: Chrome uses it to end the lock and does not pass it on, so the page sends Esc to the engine itself and
+     one press still opens or closes Roblox's menu. While the menu is open (WAXMENU 1 from the WaX bootstrap) the
+     real cursor is used; the next click after it closes takes the lock again.
+   Cursor without a lock: the engine draws its cursor in the frame, a frame behind the mouse. The bootstrap turns
+   that copy off while it would be the plain arrow (or the ClickDetector hand), reporting WAXCUR
+   <arrow|hand|engine|none>, and the browser draws the same image instead. */
+(function () {
+  var IMG = { arrow: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAEJ0lEQVR42u2XMWgbVxjH/++9u9P5bEXSO1PFiW2ECZ1dtBQMRkOnDIEGbjRJhtKhlELxXLRk7hrT3Rk8dGn3DBIttZvJDqWDjYihUQSuHbm509177+siC7WkThurdqy8Hxy643THvd/7v++9B1gsFovFYrFYLBaLxWKxWCwWi8VisVgsFovFYrH8jxSLxTtSyt+llHthGN55l9rOiIhJKfdarRa1Wi1aXFykMAzvAmBj33gAHIAjpaQTTiRIKe+NuwQOwKlUKv6wgFdIGD+IiAHgN27cyEkpr/xdwLuQBFar1ZyZmZkgn8+HrxIwLGEcawID4ACYmpqaeu+fBAxLKBaL45MEImLVatWdnp7OB0Ewc5qAsUxCvwa4UsorQRBce52AcawJAwHT09P/SsC4JYFVq9X/lIBXSPiYiEY6J5/rKHjTB+fn53H//n0YY+4yxsSokuCcdw1gjDEpJYIggDHm1P83m82/XDcaDTDGigBEvV6ner1+JqkXVQS904bA4eHh4Hx5eZmklCSlpFKpdPK7Xi6XJwE4/fddniHAGDu1xx4+fIiVlZXB9c2bN0/EPQbwM4BvtdZfa605AM76L7yUs0AYhteHE7C+vj7o7UajMUjDwsJCNwzDj4rF4gf5fP79IAiulUqlAoDcKDpQXMROMI5jNwiCHIAvC4UCtra2sLq6CgDHAA6Ojo6mbt++Dd/30W63vc3NzVgp9aMQIp2YmEiJKIvjWNXrdfPo0SM66weddxF0pJQTSZJM+b7/E4Dr/dvHxpgvACxyzj/f3d1FoVBAs9nErVu3ukKIqtY6Vkq9fPHiRQIgA6DOWgTPuwYQAHDOaXJy0nDOVwBsEdFjY8xnnPNfOOffAzh+8OABAGBpaQlzc3N5rXWYZVmSy+XSUTT8QgT0qzYxxohzbrIsa6Vpes8Y8wkR7SRJ0lNKHQD4bm1tDdvb22g2m3j69Cm01pnrummn08miKNIA9CgkXMQQ4LOzs1632/XTNJ30PC9njHE8z+O9Xg8AhBDiQyHEN0R0MnPsO45Te/78+W8A0lE1/qKGAO3v7xvP8zLHceIsy156nndMRF2l1B9CiFgI8YMx5isi+pUxtklEn8ZxfFQul1mtVnvtAuqtTcBwCgA45XLZybJMEBEjIqa1Flprz3XdCa2177quwxhTWuvYGNPtdrsvL3UChlJgoihS7XY7vXr1ahKGYXJ4eBgHQZB4nhdnWRYLIRKlVE8plQohMsaYmZ2dpSiKaJTL3/NeBwzY2dkBY4w2NjbMwcGBiaKItNZmb2+PgiCA53mUJIk2xmQAer7v9549e6aePHliRingbVtK8mq1KtrttpMkiaOUEgDguq7qdDpZP/r6Um2A3kRCrVZzAHiVSsXvL3ndKIrEKDY/b3sChr+LDZ3T0GGxWCwj408bCgxCORDnLgAAAABJRU5ErkJggg==', hand: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAEiElEQVR42u2Zv2tbVxTHv+dePamSrEjvukI2eU3jrZhCTLx60H+QyZnioXSowUuH7vEYhbZ0i7N1ylhKh24m3UtpISUlIYMlWzVOQvzkH0967917Txe5qIqbBGMrkXM/cEHD4+idL+fXOxdwOBwOh8PhcDgcDofD4XA4HA6Hw+FwOBwOh8PhOCMqlcpl3/fvK6VYKfV7pVK5/D75L5RSfzQaDWZmbjQa7Pv+fQB03h0nAAKAVErxIEopXlxclMxM51kIApABkDtOAAC5xcVFeW4FWF1dFQCytVqteJwA1Wp1AoDXj5KRkBnVHzEzEZEIgkDu7+9npZQvPZMkiRcEgdna2rIjK0ajToE0TYUx5ljhpZQbURT9rZT69i2820jyPwtgolqtTg2nwMrKCodhyM1mk1dWVnhycvIXpdRu/3x3LgSYmpqq+r7/aaFQmB4WoNls/vs7DMOXBFFKrY6190qp72dmZvjKlSuslNocFmCYYUGUUrv9tKBxdP6zGzducBiGzMx8584dfp0Aw/TbZBaA6M8K734XYGa6fv26WF9fv1wul1EulwEAy8vLJ7JXq9W8IAiYiPTYjLwAPKXUV0opvnfvHp8UpRRfunTJD4IgD0Ay83hMfUEQ5CuVysdKqdbMzAw/ePDgxAKUSqUPART6w9JYzAF04cIFqbXuMvNyp9PZX1paQqvVOpExa22mWq2KsRqEnj59SsxM1tpH1tovW60Wrl27hk6n88Y2jp7N5/P07NkzGoiwd1uA+fl5PH/+3BKRjePYEtGv1tpvms0mlpaW3tjO2toamBlRFEEpdeT4qRQBeZbhv7CwgIcPH1KhUBC5XE6maSqEEH8JITKbm5tXAWBhYeGVRhqNBm7fvg0i+iGbzf5MREkURRqABcakC0xPTxcuXrw4mc/nPyqVSp+Uy+Wrvu//Njc398rCd+vWLe5vjNqVSqVeLBanqtXqxPz8vDcWKdAPU7O9vZ222+1eJpPpSil7UsoYwNevK4Z3794FgG0AnzPzJhFZIQSP0+fw0cua2dnZ1Bgj2u22kFIKIcSfb1L8mPkLItokIi2E0Ds7O3ZnZ8eeZq8e6SrM9/28lLIIYMJa++g1kySYec7zvCiKov1cLhcppeLHjx8npxUJo/rm5n7RMru7u0kcx7HWOmbmH4ec/c8B8JOUMjbG9A4PD+MXL16kT5480UIIjFsEDAqeUUp9IISYAFDSWuellLkkSWQmkyGtNTzPM8aYVErZs9YeaK2jg4ODCEDCzJqIeOxWYgORwJ7nmSiKEillT2stALAQQlprYYyBlNIaYxIAXa11L5fLxQBSAOY0nT/rOeBY6vW6ODw8pDRNyfM8OhJECJFqrVMhREJEPSllrLXuep4XF4vFZG9vT5/W8PM2d4Ko1+t2Y2NDF4vFxBgTGWMOut1up9vt7llrO9baPWPMfhiGB9lstheGYby1tZXevHmTz0KAt7FdocGuAEDUajVhraX+5piFENxvdUfHHKXPubshqtfrGQBef7obPJmBFdh7cWVGA9didJprL4fj//kH6KY+2LNyRQIAAAAASUVORK5CYII=' };
+  var style = document.createElement('style');
+  document.head.appendChild(style);
+  var dot = document.createElement('div');
+  dot.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:64px;pointer-events:none;z-index:2147483647;display:none;background:no-repeat center/64px 64px;will-change:transform';
+  var mode = null, menuOpen = false;
+  var held = false;        // the page holds a real pointer lock
+  var engineLock = false;  // the engine believes it has one
+  var letGo = false;       // the page is ending the lock itself
+  var lastEsc = 0;
+  var pending = false;     // the engine asked for a lock before the page had one
+  var vx = 0, vy = 0;
+  function canvas() { return document.getElementById('canvas'); }
+
+  var MP = MouseEvent.prototype;
+  var orig = {};
+  ['clientX', 'clientY', 'screenX', 'screenY', 'pageX', 'pageY', 'x', 'y', 'offsetX', 'offsetY'].forEach(function (k) {
+    var d = Object.getOwnPropertyDescriptor(MP, k);
+    if (d && d.get) orig[k] = d.get;
+  });
+  var real = function (e, k) { return orig[k] ? orig[k].call(e) : e[k]; };
+  function rect() { var c = canvas(); return c ? c.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight }; }
+  function patch(k, f) {
+    if (!orig[k]) return;
+    Object.defineProperty(MP, k, { configurable: true, enumerable: true, get: function () { return held ? f(this) : orig[k].call(this); } });
+  }
+  patch('clientX', function () { return vx; });
+  patch('clientY', function () { return vy; });
+  patch('pageX', function () { return vx + scrollX; });
+  patch('pageY', function () { return vy + scrollY; });
+  patch('x', function () { return vx; });
+  patch('y', function () { return vy; });
+  patch('offsetX', function () { return vx - rect().left; });
+  patch('offsetY', function () { return vy - rect().top; });
+  patch('screenX', function (e) { return vx + (orig.screenX.call(e) - orig.clientX.call(e)); });
+  patch('screenY', function (e) { return vy + (orig.screenY.call(e) - orig.clientY.call(e)); });
+
+  function apply() {
+    var img = mode === 'arrow' || mode === 'hand' ? IMG[mode] : null;
+    // The page's own arrow while it holds the lock; otherwise the browser cursor shows the same image.
+    style.textContent = held || !mode ? '' : '#canvas { cursor: ' + (img ? 'url(' + img + ') 32 32, default' : 'none') + ' !important; }';
+    var show = held && !engineLock && img;
+    if (show) dot.style.backgroundImage = 'url(' + img + ')';
+    dot.style.display = show ? 'block' : 'none';
+    if (show && !dot.parentNode) document.body.appendChild(dot);
+    move();
+  }
+  function move() { dot.style.transform = 'translate3d(' + (vx - 32) + 'px,' + (vy - 32) + 'px,0)'; }
+
+  var lockDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement');
+  var realLock = Element.prototype.requestPointerLock;
+  var realExit = Document.prototype.exitPointerLock;
+  if (!lockDesc || !lockDesc.get || !realLock || !realExit) return;
+  var realLocked = function () { return !!lockDesc.get.call(document); };
+  Object.defineProperty(Document.prototype, 'pointerLockElement', {
+    configurable: true, enumerable: lockDesc.enumerable,
+    get: function () { return engineLock ? canvas() : null; },
+  });
+  // The engine is told about its own lock state only; the page's lock changes stay between the page and Chrome.
+  var ours = false;
+  function tellEngine() { ours = true; try { document.dispatchEvent(new Event('pointerlockchange')); } finally { ours = false; } }
+  function setEngineLock(v) { if (engineLock === v) return; engineLock = v; apply(); tellEngine(); }
+
+  function take(e) {
+    var c = canvas();
+    if (!c || held || realLocked()) return;
+    var r = rect();
+    vx = Math.min(r.left + r.width - 1, Math.max(r.left, real(e, 'clientX')));
+    vy = Math.min(r.top + r.height - 1, Math.max(r.top, real(e, 'clientY')));
+    try { var p = realLock.call(c); if (p && p.catch) p.catch(function () {}); } catch (err) {}
+  }
+  function release() {
+    if (!realLocked()) return;
+    letGo = true;
+    realExit.call(document);
+  }
+  window.__veilReleasePointer = release;
+  window.__veilMouse = function () { return { held: held, engineLock: engineLock, pending: pending, mode: mode, menuOpen: menuOpen, x: Math.round(vx), y: Math.round(vy) }; };
+
+  addEventListener('pointerlockchange', function (e) {
+    if (ours) return;
+    e.stopImmediatePropagation();
+    var now = realLocked();
+    if (now === held) return;
+    held = now;
+    if (now) {
+      if (pending) { pending = false; setEngineLock(true); }
+    } else {
+      var mine = letGo;
+      letGo = false;
+      pending = false;
+      setEngineLock(false);
+      // Ended by the user (Esc) rather than the page, a blur or a hidden tab: hand Roblox its Esc, unless the
+      // browser passed the real key on after all.
+      if (!mine && document.hasFocus() && document.visibilityState === 'visible') {
+        var at = performance.now();
+        setTimeout(function () { if (lastEsc < at - 300) sendEsc(); }, 120);
+      }
+    }
+    apply();
+  }, true);
+  addEventListener('pointerlockerror', function (e) { if (!ours) e.stopImmediatePropagation(); }, true);
+
+  function sendEsc() {
+    var t = document.activeElement && document.activeElement !== document.body ? document.activeElement : (canvas() || document);
+    ['keydown', 'keyup'].forEach(function (type) {
+      var ev = new KeyboardEvent(type, { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'keyCode', { get: function () { return 27; } });
+      Object.defineProperty(ev, 'which', { get: function () { return 27; } });
+      t.dispatchEvent(ev);
+    });
+  }
+  addEventListener('keydown', function (e) { if (e.isTrusted && e.key === 'Escape') lastEsc = performance.now(); }, true);
+
+  addEventListener('mousemove', function (e) {
+    if (!held || !e.isTrusted) return;
+    if (!engineLock) {
+      var r = rect();
+      vx = Math.min(r.left + r.width - 1, Math.max(r.left, vx + e.movementX));
+      vy = Math.min(r.top + r.height - 1, Math.max(r.top, vy + e.movementY));
+      move();
+    }
+  }, true);
+  addEventListener('mousedown', function (e) {
+    if (!e.isTrusted || held || menuOpen) return;
+    if (e.target === canvas()) take(e);
+  }, true);
+
+  Element.prototype.requestPointerLock = function () {
+    if (held) setEngineLock(true);
+    else {
+      // The engine asked before the page has the lock (its first right-drag): take it now and pass it on.
+      var c = canvas();
+      if (c && !menuOpen) {
+        pending = true;
+        if (!realLocked()) try { var p = realLock.call(c); if (p && p.catch) p.catch(function () {}); } catch (err) {}
+      }
+    }
+    return Promise.resolve();
+  };
+  Document.prototype.exitPointerLock = function () { pending = false; setEngineLock(false); };
+
+  window.__veilCursorLine = function (line) {
+    var i = line.indexOf('WAXCUR ');
+    if (i >= 0) {
+      var m = line.slice(i + 7).trim().split(/\s+/)[0];
+      if (m !== mode) { mode = m; apply(); }
+      return;
+    }
+    i = line.indexOf('WAXMENU ');
+    if (i >= 0) {
+      menuOpen = line.slice(i + 8).trim().charAt(0) === '1';
+      // Opened from the game's own button while the page holds the lock: the page's cursor works in the menu
+      // too, so the lock stays; it is only skipped when the menu was opened by Esc (the lock already ended).
+    }
+  };
+})();
+</script>
+<script>
 /* WaX bridge. Embedded (Veil iframe): the frame is Document-Isolation-Policy, so the parent cannot touch
    window.Module; this relays the 0x60000000 log ring as {__wax:'lines'}, and the parent services WAXHTTP.
    Top-level (the bare player): there is no parent, so this services WAXHTTPQ itself (WebSocket, asset/data URL,
@@ -281,7 +455,7 @@
       last = seq;
       window.__waxSeen.lines += lines.length; window.__waxSeen.seq = seq;
       if (!lines.length) return;
-      for (var g = 0; g < lines.length; g++) gpuWatch(lines[g]);
+      for (var g = 0; g < lines.length; g++) { gpuWatch(lines[g]); if (window.__veilCursorLine) window.__veilCursorLine(lines[g]); }
       if (embedded) window.parent.postMessage({ __wax: 'lines', lines: lines }, '*');
       else for (var j = 0; j < lines.length; j++) localLine(lines[j]);
     } catch (e) {}
@@ -304,7 +478,7 @@
     if (d.__wax === 'wax') { announceWax(); return; }
     if (d.__wax === 'release') {
       blurInput();
-      try { document.exitPointerLock && document.exitPointerLock(); } catch (e2) {}
+      try { if (window.__veilReleasePointer) window.__veilReleasePointer(); else if (document.exitPointerLock) document.exitPointerLock(); } catch (e2) {}
       try { var a = document.activeElement; a && a.blur && a.blur(); } catch (e3) {}
       return;
     }
