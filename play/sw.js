@@ -53,9 +53,14 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.cache === 'only-if-cached' && request.mode !== 'same-origin') return;
   if (new URL(request.url).origin !== self.location.origin) return;
+  // A web port's player page (play/?frame=…) is a plain page around a same-origin frame from games/, which this
+  // worker doesn't serve. With COEP here, Chrome refuses that frame ("refused to connect",
+  // coep-frame-resource-needs-coep-header), so only a port that asks for threads (coi=1) is isolated.
+  const url = new URL(request.url);
+  const plain = request.mode === 'navigate' && url.searchParams.has('frame') && url.searchParams.get('coi') !== '1';
   event.respondWith(
     fetchWithRaw(request).then((response) => {
-      if (response.status === 0) return response;
+      if (response.status === 0 || plain) return response;
       const headers = new Headers(response.headers);
       headers.set('Cross-Origin-Opener-Policy', 'same-origin');
       headers.set('Cross-Origin-Embedder-Policy', 'credentialless');

@@ -912,6 +912,9 @@ p.empty {
 /* Shelves: a row of tiles that scrolls sideways, with arrows. */
 .shelf {
 	display: grid;
+	/* One column that may shrink: an auto column grows to the track's full width (every tile), so the track
+	   never overflows, can't scroll, and the page clips the rest of the row. */
+	grid-template-columns: minmax(0, 1fr);
 	gap: 12px;
 	animation: fade-up var(--t-slow) var(--glide);
 }
@@ -923,6 +926,7 @@ p.empty {
 }
 .shelf-body {
 	position: relative;
+	min-width: 0;
 }
 .shelf-track {
 	display: grid;
@@ -980,6 +984,7 @@ p.empty {
 }
 .sorts {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 30px;
 }
 
