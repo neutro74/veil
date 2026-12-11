@@ -405,23 +405,13 @@
     if (line.indexOf('WAXBOOT') >= 0) window.__waxBooted = true;
     if (line.indexOf('Mode 4 failed') >= 0 || line.indexOf('WebGPU browser device was not initialized') >= 0 || line.indexOf('RenderView is NULL') >= 0) gpuFallback();
   }
-  // A WebGPU renderer that hangs never says so; judge it by whether it draws. Once the engine's main loop runs
-  // (WasmPlayer logs "createWebClient resolved") a working renderer presents frames within seconds, even on a
-  // Chromebook. A fixed timer from page load can't tell a hang from a slow device: at 15 s it reloaded every
-  // Chromebook launch on WebGL before the engine had finished starting, so the engine loaded twice.
-  var gpuFrames = 0;
-  if (typeof GPUCanvasContext !== 'undefined') {
-    var currentTexture = GPUCanvasContext.prototype.getCurrentTexture;
-    GPUCanvasContext.prototype.getCurrentTexture = function () { gpuFrames++; return currentTexture.apply(this, arguments); };
-  }
-  var engineLog = console.log, gpuWatchArmed = false;
+  // WebGPU fails out loud: the engine logs "Mode 4 failed" / "RenderView is NULL" (gpuWatch, on ring lines and on
+  // the page console). No timer: a timer can't tell a broken renderer from a slow Chromebook still loading the
+  // game (measured: 30 s without a frame while the CoreGui patch loaded on a 2-core machine), and each false
+  // fallback reloaded the player and downloaded the ~100 MB engine again.
+  var engineLog = console.log;
   console.log = function (first) {
-    if (!gpuWatchArmed && typeof first === 'string' && first.indexOf('createWebClient resolved') >= 0) {
-      gpuWatchArmed = true;
-      setTimeout(function () {
-        try { if (new URL(location.href).searchParams.get('renderer') === 'webgpu' && !gpuFrames && !window.__waxBooted) gpuFallback(); } catch (e) {}
-      }, 30000);
-    }
+    if (typeof first === 'string' && (first.indexOf('Mode 4') >= 0 || first.indexOf('RenderView') >= 0 || first.indexOf('WebGPU browser device') >= 0)) gpuWatch(first);
     return engineLog.apply(console, arguments);
   };
   function localLine(line) {
