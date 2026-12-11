@@ -1,24 +1,41 @@
 <script>
-  // WaXSpy, the Console's third tab: remote calls from the sample in lib/wax/mock.js, replayed every so often while
-  // it isn't paused. Start and Stop only say they aren't available in this prototype; clicking a row copies it.
-  import { tick } from 'svelte';
+  // WaXSpy, the Console's third tab: remote calls the game's RemoteSpy reports (incoming OnClientEvent and outgoing
+  // FireServer/InvokeServer). It starts when the tab opens and stops when it closes; outgoing calls come from the
+  // engine's method-slot trampolines (FireServer 17723, InvokeServer 17722) plus a small proxy for fresh remotes.
+  // Start/Stop toggle it by hand. Pause holds new rows; clicking a row copies it.
+  import { tick, onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { spy, tickSpy, sampleSpy, clearSpy, spyArgs as preview, spyText as asText } from '../../../lib/wax/tools.svelte.js';
+  import { spy, sampleSpy, clearSpy, setSpyPaused, muteRemote, unmuteAll, spyArgs as preview, spyText as asText } from '../../../lib/wax/tools.svelte.js';
   import { notice } from '../../../lib/wax/ui.svelte.js';
-  import { waxRequest } from '../../../lib/wax/exec.js';
+  import { waxRequest, executorReady } from '../../../lib/wax/exec.js';
   import { grow } from '../../../lib/wax/motion.js';
-  import { Search, X, Pause, Play, Eraser, Radar, Circle, Square, ArrowDown } from '@lucide/svelte';
+  import { Search, X, Pause, Play, Eraser, Radar, Circle, Square, ArrowDown, VolumeX } from '@lucide/svelte';
 
   // oncopy({ call }) is told when a row is copied.
   let { oncopy } = $props();
-  async function run(code) {
+  let busy = $state(false);
+  async function setRunning(on, quiet = false) {
+    if (!executorReady()) {
+      if (!quiet) notice('Start a game in Veilblox to watch its remotes.');
+      return;
+    }
+    busy = true;
     try {
-      const out = await waxRequest(code, 15000, 'wax');
-      notice(String(out));
+      await waxRequest(on ? 'return tostring(remotespy.start())' : 'return tostring(remotespy.stop())', 15000, 'wax');
+      spy.running = on;
+      if (!quiet) notice(on ? 'Watching remote calls' : 'Stopped watching remote calls');
     } catch (e) {
-      notice(String(e?.message || e), { tone: 'bad' });
+      if (!quiet) notice(`WaXSpy: ${e?.message || e}`, { tone: 'bad' });
+    } finally {
+      busy = false;
     }
   }
+  onMount(() => {
+    if (!spy.running) setRunning(true, true);
+    return () => {
+      if (spy.running) setRunning(false, true);
+    };
+  });
 
   const DIRS = [
     { id: 'all', label: 'All' },
@@ -35,11 +52,6 @@
   let list = $state();
   let atBottom = $state(true);
 
-  // New calls arrive while the tab is showing and not paused.
-  $effect(() => {
-    const t = setInterval(tickSpy, 1600);
-    return () => clearInterval(t);
-  });
   $effect(() => {
     shown.length;
     if (atBottom) tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
@@ -71,34 +83,46 @@
       {/each}
     </div>
     <span class="sum">{outs} out · {ins} in</span>
+    {#if spy.muted.length}<button class="muted-n" onclick={unmuteAll} title={'Hidden: ' + spy.muted.join(', ') + '. Click to show them again.'} transition:grow={{ duration: 200 }}>{spy.muted.length} hidden</button>{/if}
     <span class="grow"></span>
-    {#if spy.paused}<span class="paused" transition:grow={{ duration: 200 }}>Paused</span>{/if}
-    <button class="btn" onclick={() => (spy.paused = !spy.paused)} disabled={!spy.calls.length && !spy.paused} title={spy.paused ? 'Resume' : 'Pause'} aria-label={spy.paused ? 'Resume' : 'Pause'}>
+    {#if spy.paused}<span class="paused" transition:grow={{ duration: 200 }}>Paused{spy.held ? ` · ${spy.held} held` : ''}</span>{/if}
+    <button class="btn" onclick={() => setSpyPaused(!spy.paused)} disabled={!spy.running && !spy.paused} title={spy.paused ? 'Resume' : 'Pause'} aria-label={spy.paused ? 'Resume' : 'Pause'}>
       {#if spy.paused}<Play size={12} />{:else}<Pause size={12} />{/if}
     </button>
-    <button class="btn" onclick={() => run('remotespy.start(); return "RemoteSpy on"')} title="Start" aria-label="Start"><Circle size={12} /></button>
-    <button class="btn" onclick={() => run('remotespy.stop(); return "RemoteSpy off"')} title="Stop" aria-label="Stop"><Square size={11} /></button>
+    <button class="btn rec" class:live={spy.running} onclick={() => setRunning(!spy.running)} disabled={busy} title={spy.running ? 'Stop watching' : 'Start watching'} aria-label={spy.running ? 'Stop watching' : 'Start watching'}>
+      {#if spy.running}<Square size={11} />{:else}<Circle size={12} />{/if}
+    </button>
     <button class="btn" onclick={clearSpy} disabled={!spy.calls.length} title="Clear" aria-label="Clear calls"><Eraser size={12} /></button>
   </div>
 
   <div class="rows" bind:this={list} {onscroll} role="log" aria-live="off">
     {#each shown as c (c.id)}
-      <button class="call" class:sel={selected === c.id} onclick={() => copy(c)} title="Click to copy" in:fade={{ duration: 180 }}>
+      <div class="call" class:sel={selected === c.id} role="button" tabindex="0" onclick={() => copy(c)} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), copy(c))} title="Click to copy" in:fade={{ duration: 180 }}>
         <span class="time">{c.time}</span>
         <span class="dir {c.dir}">{c.dir === 'out' ? 'OUT' : 'IN'}</span>
         <span class="method">{c.method}</span>
         <span class="remote" title={c.remote}><span class="path">{c.remote.split('.').slice(0, -1).join('.')}.</span><span class="leaf">{c.remote.split('.').at(-1)}</span></span>
         <span class="cls">{c.class}</span>
         <span class="args">{preview(c) || '()'}</span>
-      </button>
+        <button class="mute" onclick={(e) => (e.stopPropagation(), muteRemote(c.remote))} title="Hide {c.remote.split('.').at(-1)}" aria-label="Hide calls to {c.remote}"><VolumeX size={12} /></button>
+      </div>
     {:else}
-      {#if spy.calls.length}
+      {#if spy.dir === 'out' && spy.outgoing === false}
+        <p class="hint" in:fade={{ duration: 160 }}>This client did not attach the outgoing remote hook (FireServer, InvokeServer). Incoming calls are still logged.</p>
+      {:else if spy.calls.length}
         <p class="hint" in:fade={{ duration: 160 }}>No calls match</p>
       {:else}
         <div class="empty" in:fade={{ duration: 200 }}>
           <Radar size={18} />
-          <p>No remote calls yet</p>
-          <button onclick={sampleSpy}>Show sample calls</button>
+          {#if spy.running}
+            <p>Watching for remote calls…</p>
+          {:else}
+            <p>Not watching remotes</p>
+            <div class="row">
+              <button onclick={() => setRunning(true)} disabled={busy}>Start watching</button>
+              <button onclick={sampleSpy}>Show sample calls</button>
+            </div>
+          {/if}
         </div>
       {/if}
     {/each}
@@ -216,6 +240,17 @@
     opacity: 0.4;
     cursor: default;
   }
+  /* Recording: a red dot while it isn't, a stop square on a red tint while it is. */
+  .rec :global(svg) {
+    color: #ff7b7b;
+  }
+  .rec.live {
+    background: color-mix(in srgb, #ff7b7b 14%, transparent);
+  }
+  .empty .row {
+    display: flex;
+    gap: 6px;
+  }
   .rows {
     flex: 1;
     min-height: 0;
@@ -227,7 +262,7 @@
   }
   .call {
     display: grid;
-    grid-template-columns: auto 34px auto minmax(80px, 1.4fr) auto minmax(60px, 1fr);
+    grid-template-columns: auto 34px auto minmax(80px, 1.4fr) auto minmax(60px, 1fr) 22px;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -239,6 +274,48 @@
   }
   .call:hover {
     background: var(--hover);
+  }
+  .call {
+    cursor: default;
+  }
+  .call:focus-visible {
+    outline: 1px solid var(--line-strong, var(--line));
+    outline-offset: -1px;
+  }
+  .mute {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 20px;
+    border-radius: 5px;
+    color: var(--faint);
+    opacity: 0;
+    transition:
+      opacity var(--t-fast) var(--ease),
+      background var(--t-fast) var(--ease),
+      color var(--t-fast) var(--ease);
+  }
+  .call:hover .mute,
+  .mute:focus-visible {
+    opacity: 1;
+  }
+  .mute:hover {
+    background: var(--press);
+    color: var(--text);
+  }
+  .muted-n {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 6px;
+    color: var(--faint);
+    font-size: 11px;
+    transition:
+      background var(--t-fast) var(--ease),
+      color var(--t-fast) var(--ease);
+  }
+  .muted-n:hover {
+    background: var(--hover);
+    color: var(--text);
   }
   .call.sel {
     background: var(--accent-soft);
@@ -344,7 +421,7 @@
   }
   @container (max-width: 560px) {
     .call {
-      grid-template-columns: auto 34px auto minmax(60px, 1fr) minmax(40px, 0.8fr);
+      grid-template-columns: auto 34px auto minmax(60px, 1fr) minmax(40px, 0.8fr) 22px;
     }
     .cls,
     .sum {

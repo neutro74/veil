@@ -57,7 +57,7 @@
         options.of(optionExtensions()),
         minimap.of(minimapExtension()),
         wax.proposalField,
-        wax.diagnostics({ strict: () => prefs.strict, problems: (p) => s.id === script?.id && onproblems?.(p), fix: (d) => onfix?.(d) }),
+        wax.diagnostics({ strict: () => prefs.strict, path: () => (s.folder ? s.folder + '/' : '') + s.name, problems: (p) => s.id === script?.id && onproblems?.(p), fix: (d) => onfix?.(d) }),
         wax.completions(),
         wax.hover,
         wax.suggestions({ enabled: () => prefs.suggestions, ask: suggest }),

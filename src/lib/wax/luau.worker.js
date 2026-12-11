@@ -13,13 +13,16 @@ let formatter = null;
 let module = null;
 
 async function start(base) {
-  const [{ default: Luau }, wasm, defs, docsJson, waxMd] = await Promise.all([
+  const [{ default: Luau }, wasm, robloxDefs, docsJson, waxMd, executorDefs] = await Promise.all([
     import(/* @vite-ignore */ new URL('wax/luau.js', base).href),
     fetch(new URL('wax/luau.wasm', base)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('luau.wasm ' + r.status)))),
     fetch(new URL('wax/roblox.json', base)).then((r) => (r.ok ? r.json() : Promise.reject(new Error('roblox.json ' + r.status)))),
     fetch(new URL('wax/docs.json', base)).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
     fetch(new URL('wax/wax-api.md', base)).then((r) => (r.ok ? r.text() : '')).catch(() => ''),
+    // The executor API the game gives scripts (readfile, hookfunction, crypt…), so they aren't unknown globals.
+    fetch(new URL('wax/executor.d.luau', base)).then((r) => (r.ok ? r.text() : '')).catch(() => ''),
   ]);
+  const defs = robloxDefs + '\n' + executorDefs;
   const m = await Luau({ wasmBinary: wasm });
   module = m;
   const meta = JSON.parse(defs.slice(defs.indexOf('{'), defs.indexOf('\n')));

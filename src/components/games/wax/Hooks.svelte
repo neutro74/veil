@@ -1,6 +1,6 @@
 <script>
-  // Veil WaX's Hooks pane: the hooks listed in the sample (lib/wax/mock.js). Unhook and Restore only say they
-  // aren't available in this prototype; Copy target copies the name.
+  // Veil WaX's Hooks pane: the hooks installed in the running game (wax.hooks()), refreshed when it opens. Unhook
+  // and Restore go through the game; Copy target copies the name. The sample list is only shown on request.
   import { onMount } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { fade } from 'svelte/transition';
@@ -8,6 +8,7 @@
   import { menu, notice } from '../../../lib/wax/ui.svelte.js';
   import { reduced, slideIn } from '../../../lib/wax/motion.js';
   import Code from './Code.svelte';
+  import { executorReady } from '../../../lib/wax/exec.js';
   import { Link, Unlink, RotateCcw, Copy, Ellipsis, Eraser, Sparkles, Info, SquareFunction, Binary } from '@lucide/svelte';
 
   // onunhook/onrestore/oncopy({ hook }) are told as well as the toast.
@@ -23,7 +24,7 @@
   const sel = $derived(hk.items.find((h) => h.id === hk.selected) ?? null);
   const active = $derived(hk.items.filter((h) => h.active).length);
 
-  const unavailable = (what) => notice(`${what} is not available in this prototype`);
+  const unavailable = (what) => notice(`${what} needs a running game`);
   function unhook(h) {
     if (onunhook) return onunhook({ hook: h });
     unavailable('Unhooking');
@@ -83,15 +84,18 @@
   </div>
 
   <div class="wxp-sub">
-    {#if hk.items.length}{active} active · {hk.items.length - active} off{:else}Sample data{/if}
+    {#if hk.items.length}{active} active · {hk.items.length - active} off{:else}{executorReady() ? 'In this game' : 'No game running'}{/if}
   </div>
 
   {#if !hk.items.length}
     <div class="wxp-empty" in:fade={{ duration: 220 }}>
       <span class="wxp-glyph"><Link size={18} /></span>
       <p>No hooks installed</p>
-      <small>This prototype isn't connected to a game. Sample hooks can be listed instead.</small>
-      <div class="wxp-actions"><button class="wxp-pill" onclick={loadHooks}>Show sample hooks</button></div>
+      <small>{executorReady() ? 'Scripts you run that call hookfunction or hookmetamethod show up here.' : 'Start a game in Veilblox to see the hooks your scripts install.'}</small>
+      <div class="wxp-actions">
+        {#if executorReady()}<button class="wxp-pill" onclick={() => onrefresh?.()}>Refresh</button>{/if}
+        <button class="wxp-pill" onclick={loadHooks}>Show sample hooks</button>
+      </div>
     </div>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->

@@ -18,7 +18,7 @@ export const tally = $state({ wax: zero(), roblox: zero(), spy: zero() });
 
 // Games often log the same errors every frame. A line whose level and text match one already in the channel is
 // folded into it: its repeat count goes up, its time moves on and it moves to the bottom, instead of a new line
-// being added. `folds` maps each channel's level+text to the line's id.
+// being added (in the WaX channel only when it repeats the line just before it). `folds` maps each channel's level+text to the line's id.
 const folds = { wax: new Map(), roblox: new Map(), spy: new Map() };
 const foldKey = (level, text) => level + '\u0000' + text;
 
@@ -28,7 +28,9 @@ export function push(text, level = 'info', channel = 'wax') {
   text = String(text ?? '');
   if (level === 'error' || level === 'warn') tally[channel][level]++;
   const key = level === 'input' ? null : foldKey(level, text);
-  const id = key && folds[channel].get(key);
+  // WaX's own console is a record of runs, in order: only back-to-back repeats fold there.
+  const last = lines[lines.length - 1];
+  const id = key && (channel === 'wax' ? (last && last.level === level && last.text === text ? last.id : null) : folds[channel].get(key));
   if (id) {
     let i = lines.length - 1;
     while (i >= 0 && lines[i].id !== id) i--;

@@ -8,7 +8,10 @@ const EFFORTS = new Set(['low', 'high']);
 // Guards against runaway memory, not a model limit: the provider enforces its real context window.
 const MAX_MESSAGES = Math.max(1, Number(process.env.AI_MAX_MESSAGES) || 200);
 const MAX_CHARS = Math.max(600_000, Number(process.env.AI_MAX_CHARS) || 4_000_000);
-const MAX_TOKENS = Math.max(1, Number(process.env.AI_MAX_TOKENS) || 8192);
+// DeepSeek-V4.1-Flash's own output ceiling (GET /models: max_output_tokens 393216). It counts the model's
+// thinking as well as the answer; a lower cap cut long answers (a whole HTML page) off before they started.
+const MAX_OUTPUT = 393216;
+const MAX_TOKENS = Math.min(MAX_OUTPUT, Math.max(1, Number(process.env.AI_MAX_TOKENS) || MAX_OUTPUT));
 const MAX_ACTIVE = 6;
 const MAX_CONTINUATIONS = 3;
 const CONTINUE = 'Continue exactly where you stopped. Do not repeat any text already written; output only the continuation.';
@@ -101,7 +104,7 @@ async function fetchChat(messages, req, signal) {
   });
 }
 
-// A large file or page does not fit in one 8K-token answer. If DeepSeek stops for length, carry
+// An answer longer than the output ceiling does not fit in one call. If DeepSeek stops for length, carry
 // the partial answer back as an assistant turn and ask for the exact continuation, up to a few
 // rounds. One continuous stream reaches the page, so callers see one answer.
 async function* continued(req, first, signal) {

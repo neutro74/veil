@@ -59,12 +59,20 @@ export function clearPlace() {
 const liveId = (path) => 'live:' + path.join('.');
 const liveNode = (id) => place.nodes[id];
 
+// The services people look for first, in Studio's order; the engine's internal ones follow, by name.
+const SERVICE_ORDER = ['Workspace', 'Players', 'Lighting', 'MaterialService', 'ReplicatedFirst', 'ReplicatedStorage', 'ServerScriptService', 'ServerStorage', 'StarterGui', 'StarterPack', 'StarterPlayer', 'Teams', 'SoundService', 'TextChatService', 'Chat', 'CoreGui'];
+const serviceRank = (c) => {
+  const i = SERVICE_ORDER.indexOf(c.class);
+  return i < 0 ? SERVICE_ORDER.length : i;
+};
+
 export async function loadLivePlace() {
   const r = await request('children', { path: [] });
   if (!r || !r.ok) throw new Error(r?.error || 'could not read the game');
   const nodes = {};
   const roots = [];
-  for (const c of r.children || []) {
+  const top = [...(r.children || [])].sort((a, b) => serviceRank(a) - serviceRank(b) || String(a.name).localeCompare(String(b.name)));
+  for (const c of top) {
     const id = liveId([c.i]);
     nodes[id] = { id, name: c.name, className: c.class, parent: null, children: [], props: {}, path: [c.i], live: true, loaded: false, kids: c.kids };
     roots.push(id);

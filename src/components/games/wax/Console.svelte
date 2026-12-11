@@ -212,11 +212,9 @@
     <div class="grip" role="separator" aria-orientation="horizontal" aria-label="Resize console" onpointerdown={resize}></div>
   {/if}
 
-  <div class="bar">
-    <button class="toggle" onclick={() => (open = !open)} aria-expanded={open} aria-controls="wax-console" title={open ? 'Hide console' : 'Show console'}>
-      <Terminal size={13} />
-      <span class="label">Console</span>
-    </button>
+  <!-- Closed, the console is only the footer's Console button (Wax.svelte); open, this bar carries its tabs. -->
+  {#if open}
+  <div class="bar" transition:slideIn={{ duration: 220 }}>
     <div class="tabs" role="tablist" aria-label="Console">
       {#each TABS as t (t.id)}
         {@const n = size(t.id)}
@@ -236,18 +234,16 @@
         </button>
       {/each}
     </div>
-    <button class="fill" onclick={() => (open = !open)} aria-hidden="true" tabindex="-1">
-      {#if errors}<span class="tally err" transition:grow={{ duration: 200 }}><CircleX size={12} /> {compact(errors)}</span>{/if}
-      {#if warnings}<span class="tally warn" transition:grow={{ duration: 200 }}><TriangleAlert size={12} /> {compact(warnings)}</span>{/if}
-    </button>
+    <span class="fill"></span>
     {#if open}
       <div class="acts" transition:grow={{ duration: 220 }}>
         <button onclick={copy} disabled={!size(current.id)} aria-label="Copy {current.label}" title="Copy"><Copy size={13} /></button>
         <button onclick={() => (isSpy ? clearSpy() : clear(current.id))} disabled={!size(current.id)} aria-label="Clear {current.label}" title="Clear"><Eraser size={13} /></button>
       </div>
     {/if}
-    <button class="chev" onclick={() => (open = !open)} aria-label={open ? 'Hide console' : 'Show console'} tabindex="-1"><ChevronUp size={14} /></button>
+    <button class="chev" onclick={() => (open = !open)} aria-label={open ? 'Hide console' : 'Show console'} title="Hide console"><ChevronUp size={14} /></button>
   </div>
+  {/if}
 
   {#if open}
     <div class="body" id="wax-console" role="tabpanel" aria-label={current.label} style:height="{shown}px" transition:slideIn={{ duration: 340 }}>
@@ -336,24 +332,8 @@
     display: flex;
     align-items: center;
     height: 30px;
-    padding-right: 4px;
+    padding: 0 4px 0 6px;
     flex: none;
-  }
-  .toggle {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 100%;
-    padding: 0 10px 0 12px;
-    color: var(--muted);
-    font-size: 12px;
-    text-align: left;
-    transition: color var(--t-fast) var(--ease);
-  }
-  .bar:hover .toggle,
-  .open .toggle {
-    color: var(--text);
   }
   /* The tab strip is what gives way when the bar is narrow (it scrolls sideways); the error/warning tallies
      beside it never shrink, so they can't slide under the Copy/Clear buttons. */
@@ -427,21 +407,6 @@
     font-variant-numeric: tabular-nums;
     min-width: 2.4em;
     text-align: center;
-  }
-  .tally {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    flex: none;
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .tally.err {
-    color: #ff7b7b;
-  }
-  .tally.warn {
-    color: #ffb86b;
   }
   .acts {
     display: flex;
@@ -530,7 +495,10 @@
     color: #ffb86b;
   }
   .line.info .text {
-    color: var(--faint);
+    color: var(--muted);
+  }
+  .line.print .text {
+    color: var(--text);
   }
   .line.warn .text {
     color: #ffb86b;

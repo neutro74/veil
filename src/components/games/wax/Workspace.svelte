@@ -6,7 +6,7 @@
   // reads the sample place from lib/wax/mock.js.
   import { onMount } from 'svelte';
   import { cubicOut } from 'svelte/easing';
-  import { fade } from 'svelte/transition';
+  import { fade, slide } from 'svelte/transition';
   import { workspace as ws, expandTo, loadWorkspace, clearWorkspace } from '../../../lib/wax/panes.svelte.js';
   import { place, pathOf, insert, remove, duplicate, copy, cut, paste, canPaste, move, canMove, group, ungroup, canUngroup, undo, redo, openScript, setProp, ensureChildren, loadProps, live } from '../../../lib/wax/place.svelte.js';
   import { INSERTABLE, iconOf, isLocked, isScript, CLASSES } from '../../../lib/wax/classes.js';
@@ -318,17 +318,11 @@
     addEventListener('pointerup', up);
   }
 
-  // Rows grow in from nothing; when the tree first appears they come in one after another.
-  let stagger = $state(true);
-  $effect(() => {
-    if (!ready) return void (stagger = true);
-    const t = setTimeout(() => (stagger = false), 600);
-    return () => clearTimeout(t);
-  });
+  // Rows grow in when a node is expanded (the tree itself fades in as a whole when it first appears).
   function row(node, { delay = 0 } = {}) {
     if (reduced()) return { duration: 140, css: (t) => `opacity:${t}` };
     const h = parseFloat(getComputedStyle(node).height);
-    return { delay, duration: 220, easing: cubicOut, css: (t) => `opacity:${t};height:${t * h}px;transform:translateY(${(t - 1) * 4}px)` };
+    return { delay, duration: 220, easing: cubicOut, css: (t) => `overflow:hidden;opacity:${t};height:${t * h}px;transform:translateY(${(t - 1) * 4}px)` };
   }
 </script>
 
@@ -357,6 +351,13 @@
     </div>
   </div>
 
+  {#if ws.note && ready && !live.on}
+    <div class="note" transition:slide={{ duration: 180 }}>
+      <span>{ws.note}</span>
+      <button onclick={() => loadWorkspace()}>Connect</button>
+      <button onclick={() => (ws.note = '')} aria-label="Dismiss"><X size={12} /></button>
+    </div>
+  {/if}
   <div class="content" bind:this={body}>
     {#if ws.status === 'empty'}
       <div class="empty" in:fade={{ duration: 220 }}>
@@ -403,7 +404,7 @@
             onclick={() => select(r.id)}
             ondblclick={() => activate(r.id)}
             oncontextmenu={(e) => rowMenu(e, r.id)}
-            in:row|global={{ delay: stagger ? Math.min(pos, 16) * 18 : 0 }}
+            in:row
             out:row
           >
             {#if n.children.length || n.kids}
@@ -508,6 +509,31 @@
   }
   .muted {
     color: var(--faint);
+  }
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, #f5c26b 8%, transparent);
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.35;
+    flex: none;
+  }
+  .note span {
+    flex: 1;
+  }
+  .note button {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    color: var(--text);
+  }
+  .note button:hover {
+    background: var(--hover);
   }
   .grow {
     flex: 1;

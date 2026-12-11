@@ -64,7 +64,7 @@
   function drop(e) {
     e.preventDefault();
     over = false;
-    notice('Reading dropped files is not available in this prototype. Paste the atlas text instead.');
+    notice("Dropped files can't be read here yet. Paste the atlas text instead.");
   }
   const EXAMPLE = '# Blocks 3x3\nheight 3\nA 010 111 101\nB 110 111 110\nC 011 100 011';
 

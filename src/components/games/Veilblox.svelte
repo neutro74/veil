@@ -21,7 +21,7 @@
   import { setExecutor } from '../../lib/wax/exec.js';
   import { setTransport as setExplorerTransport, onRingLine } from '../../lib/wax/explorer.js';
   import { push as pushLog } from '../../lib/wax/log.svelte.js';
-  import { pushSpy } from '../../lib/wax/tools.svelte.js';
+  import { pushSpy, spy } from '../../lib/wax/tools.svelte.js';
   import * as analyzer from '../../lib/wax/analyzer.js';
 
   let { onclose } = $props();
@@ -102,9 +102,32 @@
   }
   // Host services (decompile/hash/typecheck) live in the app server, not the game origin.
   const WAX_HOST = String(import.meta.env.VITE_WAX_HOST || '').replace(/\/$/, '');
+  const hexBytes = (h) => {
+    const out = new Uint8Array(h.length >> 1);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2, 2), 16);
+    return out;
+  };
   async function waxServiceCall(op, body) {
     try {
-      if (op === 'decompile' || op === 'disassemble' || op === 'info' || op === 'diagnose' || op === 'hash') {
+      // loadstring(source) in the game: the client has no Luau compiler, so the page compiles (body: hex source).
+      if (op === 'compile') {
+        const src = new TextDecoder().decode(hexBytes(String(body ?? '')));
+        try {
+          return { StatusCode: 200, Body: JSON.stringify({ ok: true, hex: await waxAnalyzer.compile(src) }), Headers: {} };
+        } catch (e) {
+          return { StatusCode: 200, Body: JSON.stringify({ ok: false, error: String(e?.message || e) }), Headers: {} };
+        }
+      }
+      // getcustomasset: the file's bytes as a data: URL (body: hex).
+      if (op === 'asset') {
+        const bytes = hexBytes(String(body ?? ''));
+        const sig = (n) => Array.from(bytes.slice(0, n), (x) => x.toString(16).padStart(2, '0')).join('');
+        const type = sig(4) === '89504e47' ? 'image/png' : sig(3) === 'ffd8ff' ? 'image/jpeg' : sig(4) === '47494638' ? 'image/gif' : sig(4) === '4f676753' ? 'audio/ogg' : sig(3) === '494433' ? 'audio/mpeg' : 'application/octet-stream';
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return { StatusCode: 200, Body: JSON.stringify({ ok: true, url: `data:${type};base64,${btoa(bin)}` }), Headers: {} };
+      }
+      if (op === 'decompile' || op === 'disassemble' || op === 'info' || op === 'diagnose' || op === 'hash' || op === 'crypt') {
         const root = WAX_HOST;
         const r = await fetch(root + '/wax/' + op, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: body }) });
         return { StatusCode: r.status, Body: await r.text(), Headers: {} };
@@ -245,18 +268,43 @@
   // One line from the engine's log ring: explorer replies, RemoteSpy, host-service calls, console output.
   function processRingLine(line) {
     if (onRingLine(line)) return;
+    const out = /\bWAXSPYOUT (true|false)\b/.exec(line);
+    if (out) {
+      spy.outgoing = out[1] === 'true';
+      return;
+    }
     if (line.includes('WAXREMOTE ')) {
       const body = line.slice(line.indexOf('WAXREMOTE ') + 10);
       const m = /^(out|in) (.*?) (FireServer|InvokeServer|OnClientEvent|OnClientInvoke)(?: (.*))?$/.exec(body.trim());
       if (m) {
         pushLog(`${m[1] === 'out' ? '→' : '←'} ${m[2]} ${m[3]}(${m[4] || ''})`, m[1] === 'out' ? 'info' : 'print', 'spy');
-        pushSpy({ time: new Date().toTimeString().slice(0, 8), dir: m[1], method: m[3], remote: m[2], class: (m[3] === 'FireServer' || m[3] === 'OnClientEvent') ? 'RemoteEvent' : 'RemoteFunction', args: m[4] ? m[4].split(' | ') : [] });
+        pushSpy({ time: new Date().toTimeString().slice(0, 8), dir: m[1], method: m[3], remote: m[2], class: (m[3] === 'FireServer' || m[3] === 'OnClientEvent') ? 'RemoteEvent' : 'RemoteFunction', args: m[4] ? m[4].split(' | ') : [], raw: true });
       }
     }
     onGameLog(line);
+    // A Run's result and anything that stopped it, in the WaX console (the wire form is hidden below).
+    const job = /\b(WAXRUN|WAXERR|WAXLOAD|WAXINITWAIT|WAXOUTW|WAXOUT|WAXCONSOLE) (.*)$/.exec(line);
+    if (job) {
+      const [, tag, rest] = job;
+      if (tag === 'WAXRUN') {
+        const ok = rest.startsWith('true');
+        const value = rest.replace(/^(true|false) ?/, '');
+        if (!ok) pushLog(`Script error: ${value}`, 'error', 'wax');
+        else if (value && value !== 'nil') pushLog(`Script returned ${value}`, 'info', 'wax');
+      } else if (tag === 'WAXOUT') pushLog(rest, 'print', 'wax');
+      else if (tag === 'WAXOUTW') pushLog(rest, 'warn', 'wax');
+      else if (tag === 'WAXCONSOLE') {
+        const [, lvl, text] = /^(\S+) ?(.*)$/.exec(rest) || [, 'print', rest];
+        pushLog(text, lvl === 'error' ? 'error' : lvl === 'warn' ? 'warn' : 'print', 'wax');
+      }
+      else if (tag === 'WAXLOAD') pushLog(`Script could not load: ${rest}`, 'error', 'wax');
+      else if (tag === 'WAXINITWAIT') pushLog(`The game was not ready to run scripts (${rest}). Try again once it has loaded.`, 'warn', 'wax');
+      else pushLog(`WaX: ${rest}`, 'error', 'wax');
+      return;
+    }
     // Internal transport lines are consumed above (WAXR explorer replies, WAXQ query chunks,
     // WAXHTTP bridge calls); the console shows the reassembled results, not the wire traffic.
-    if (/\b(WAXRUN|WAXQ|WAXHTTP|WAXBOOT|WAXINIT|WAXINITWAIT|WAXLOAD|WAXERR|WAXORIG|WAXMT|WAXREMOTE|WAXCUR)\b/.test(line)) return;
+    if (/\bWAX(RUN|QX?|R|HTTPQ?|BOOT|INIT|INITWAIT|LOAD|ERR|ORIG|MT|REMOTE|CUR|MENU|ENABLED|SPYOUT)\b/.test(line)) return;
     try {
       const level = /\bError\b|\bCritical\b/.test(line) ? 'error' : /\bWarning\b/.test(line) ? 'warn' : 'info';
       const source = /\bWAX[A-Z0-9_]*\b/.test(line) ? 'wax' : 'roblox';
@@ -338,6 +386,13 @@
   };
   let waxEnabled = $state(waxOn());
   let waxOpen = $state(false);
+  // Tell the game's WaX bootstrap the setting whenever it or the game changes: until it hears "on" it ignores
+  // every script, Workspace, WaXSpy and console request. (The player also says so itself once WaX boots.)
+  $effect(() => {
+    waxEnabled;
+    if (!game?.ready) return;
+    try { gameFrame()?.contentWindow?.postMessage({ __wax: 'wax' }, '*'); } catch {}
+  });
   let waxPanel = $state();
   function toggleWax() {
     waxEnabled = waxOn();

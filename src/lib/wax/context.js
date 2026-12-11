@@ -73,8 +73,13 @@ export function docSearch(query, limit = 12) {
 
 // The running game, filled by the executor (exec.js). tree is a compact summary; files are paths read so far.
 // A compact live DataModel summary for the assistant: place, players, services and two levels.
-export async function refreshGameContext() {
+// The game's layout for the assistant's system prompt. Read at most every 30 s, and given 3 s: a question must not
+// wait on a game that is busy or gone (the assistant can still read the tree itself with its tools).
+let lastRefresh = 0;
+export async function refreshGameContext({ force = false } = {}) {
   if (!executorReady()) return false;
+  if (!force && Date.now() - lastRefresh < 30000) return game.connected;
+  lastRefresh = Date.now();
   const lua = `local out = {}
 local p = game:GetService("Players")
 out[#out + 1] = "PlaceId " .. tostring(game.PlaceId) .. " | GameId " .. tostring(game.GameId) .. " | players " .. tostring(#p:GetPlayers())
@@ -86,7 +91,7 @@ end
 for _, s in ipairs(game:GetChildren()) do walk(s, 0) end
 return table.concat(out, "\\n")`;
   try {
-    const s = await waxRequest(lua, 8000);
+    const s = await waxRequest(lua, 3000);
     if (typeof s === 'string' && !s.startsWith('Failed:') && s !== 'nil') {
       setGameTree(s);
       return true;
@@ -109,7 +114,7 @@ export function projectSummary() {
   if (!scripts.length) return '\n\n[User project]\n(empty)';
   const folders = d.folders ?? [];
   const open = (d.tabs ?? []).map((id) => scripts.find((s) => s.id === id)).filter(Boolean);
-  const label = (s) => `${s.folder ? s.folder + ' / ' : ''}${s.name}`;
+  const label = (s) => `${s.folder ? s.folder + '/' : ''}${s.name}`;
   const deps = new Map();
   for (const s of scripts) {
     const found = [];

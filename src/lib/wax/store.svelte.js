@@ -114,7 +114,7 @@ const DEFAULT_PREFS = {
   library: true,
   fontSize: 13,
   wrap: false,
-  minimap: true,
+  minimap: false, // a 60 px smear beside short scripts; on in Settings for long ones
   strict: true,
   checkBeforeRun: false, // type-check on Run; errors stop the script
   indent: 'tabs',
@@ -123,14 +123,18 @@ const DEFAULT_PREFS = {
   output: false, // the Console is open
   outputHeight: 200,
   consoleTab: 'wax', // 'wax' | 'roblox'
-  tools: null, // 'workspace' | 'files' | null
+  tools: null, // the inspector pane shown, or null
+  lastTool: 'workspace',
   key: { ctrl: true, shift: true, alt: false, code: 'KeyX' },
+  v: 2,
 };
 
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-    if (!['workspace', 'files', null].includes(p.tools ?? null)) delete p.tools;
+    if (!['workspace', 'files', 'decompiler', 'hooks', 'fonts', 'actors', null].includes(p.tools ?? null)) delete p.tools;
+    // v2: the minimap starts off (it was on by default and read as a glitch).
+    if ((p.v ?? 1) < 2) delete p.minimap;
     if (!['wax', 'roblox', 'spy'].includes(p.consoleTab)) delete p.consoleTab;
     return { ...DEFAULT_PREFS, ...p, float: { ...DEFAULT_PREFS.float, ...p.float }, key: { ...DEFAULT_PREFS.key, ...p.key } };
   } catch {

@@ -25,10 +25,10 @@ index 5ee2d2a..e52d54d 100644
  		<script type="module" src="js/browser.js"></script>
 diff --git a/src/css/vb.css b/src/css/vb.css
 new file mode 100644
-index 0000000..e40fc0e
+index 0000000..bd7bd88
 --- /dev/null
 +++ b/src/css/vb.css
-@@ -0,0 +1,2644 @@
+@@ -0,0 +1,2649 @@
 +/* Veilblox: Veil's look. The tokens are Veil's (src/app.css in Veil); inside Veil, veil-theme.js copies Veil's
 +   live theme onto <html>, so every colour, the font and the motion setting follow it, light themes included. */
 +@font-face {
@@ -943,6 +943,9 @@ index 0000000..e40fc0e
 +/* Shelves: a row of tiles that scrolls sideways, with arrows. */
 +.shelf {
 +	display: grid;
++	/* One column that may shrink: an auto column grows to the track's full width (every tile), so the track
++	   never overflows, can't scroll, and the page clips the rest of the row. */
++	grid-template-columns: minmax(0, 1fr);
 +	gap: 12px;
 +	animation: fade-up var(--t-slow) var(--glide);
 +}
@@ -954,6 +957,7 @@ index 0000000..e40fc0e
 +}
 +.shelf-body {
 +	position: relative;
++	min-width: 0;
 +}
 +.shelf-track {
 +	display: grid;
@@ -1011,6 +1015,7 @@ index 0000000..e40fc0e
 +}
 +.sorts {
 +	display: grid;
++	grid-template-columns: minmax(0, 1fr);
 +	gap: 30px;
 +}
 +
@@ -7512,10 +7517,10 @@ index 0000000..a9a2554
 +export const primaryGroup = async (net, userId) => (await net.api(`https://groups.roblox.com/v1/users/${enc(userId)}/groups/primary/role`).catch(() => null))?.group?.id ?? null;
 diff --git a/src/js/vb/app.js b/src/js/vb/app.js
 new file mode 100644
-index 0000000..5baade3
+index 0000000..ec738f8
 --- /dev/null
 +++ b/src/js/vb/app.js
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,256 @@
 +// Veilblox's shell: the sidebar (Roblox's own sections), the top bar (search, Robux, notifications, you),
 +// and a router over location.hash. Pages are kept once built, so Back returns to them as they were,
 +// scrolled where they were; following a link builds the page fresh.
@@ -7707,7 +7712,6 @@ index 0000000..5baade3
 +		if (!user) {
 +			box.replaceChildren(
 +				h("button.btn.primary.small", { type: "button", dataset: { signin: "" } }, "Sign in"),
-+				h("button.btn.small", { type: "button", onclick: () => ctx.createAccount() }, "Create account"),
 +			);
 +			for (const b of Object.values(badges)) b.hidden = true;
 +		} else {
@@ -7770,7 +7774,7 @@ index 0000000..5baade3
 +		mark(56),
 +		h("h2", "Sign in to Roblox"),
 +		h("p.muted", "Your friends, chat, avatar and inventory need your Roblox account. Sign in once; Veilblox keeps you signed in on this browser."),
-+		h("div.row.center", h("button.btn.primary", { type: "button", dataset: { signin: "" } }, "Sign in"), h("button.btn", { type: "button", onclick: () => ctx.createAccount() }, "Create an account")),
++		h("div.row.center", h("button.btn.primary", { type: "button", dataset: { signin: "" } }, "Sign in")),
 +	);
 +}
 diff --git a/src/js/vb/cards.js b/src/js/vb/cards.js
@@ -8095,10 +8099,10 @@ index 0000000..6b9621d
 +}
 diff --git a/src/js/vb/main.js b/src/js/vb/main.js
 new file mode 100644
-index 0000000..4f43010
+index 0000000..c6e9237
 --- /dev/null
 +++ b/src/js/vb/main.js
-@@ -0,0 +1,761 @@
+@@ -0,0 +1,752 @@
 +// Veilblox's entry: the Roblox connection, the account, and the shared pieces every page uses
 +// (toasts, sheets for sign-in, settings and purchases). app.js draws the shell and routes pages.
 +
@@ -8297,7 +8301,7 @@ index 0000000..4f43010
 +		h("div.signin-mark", mark(40)),
 +		seg,
 +		...Object.values(panes),
-+		h("div.sheet-foot", h("a.link", { href: new URL("browser.html", BASE).href }, "Sign in on roblox.com instead", icon("next", 13)), h("button.link", { type: "button", onclick: () => ctx.createAccount() }, "Create an account", icon("external", 13))),
++		h("div.sheet-foot", h("a.link", { href: new URL("browser.html", BASE).href }, "Sign in on roblox.com instead", icon("next", 13))),
 +	);
 +
 +	const quick = {
@@ -8793,14 +8797,6 @@ index 0000000..4f43010
 +	if (EMBEDDED) toVeil("roblox-open", { url });
 +	else window.open(url, "_blank", "noopener");
 +}
-+// Create the account inside Veilblox: the sign-in browser loads Roblox's own sign-up page over Scramjet
-+// (with the Wisp transport), so the captcha and email checks happen on roblox.com and the session lands in
-+// the same cookie jar. The browser page links back to webblox once the new account is signed in.
-+const createAccount = () => {
-+	const u = new URL("browser.html", BASE);
-+	u.searchParams.set("url", "https://www.roblox.com/signup");
-+	location.assign(u.href);
-+};
 +
 +// ---- the app ---------------------------------------------------------------------------------
 +
@@ -8814,7 +8810,6 @@ index 0000000..4f43010
 +	recent,
 +	launch,
 +	openLink,
-+	createAccount,
 +	openExternal,
 +	confirmPurchase,
 +	confirm: confirmSheet,
@@ -10996,7 +10991,7 @@ index 0000000..1031e87
 +	);
 +}
 diff --git a/src/player/boot.js b/src/player/boot.js
-index 09123e8..83fc40a 100644
+index 09123e8..305f251 100644
 --- a/src/player/boot.js
 +++ b/src/player/boot.js
 @@ -6,6 +6,7 @@ import { authenticatedUser, followUser } from "../js/lib/roblox-api.js";
@@ -11237,7 +11232,7 @@ index 09123e8..83fc40a 100644
  function checkRequirements() {
  	if (typeof WebAssembly !== "object" || typeof SharedArrayBuffer !== "function") {
  		throw Object.assign(new Error("This browser lacks WebAssembly threads."), { title: "Browser not supported" });
-@@ -295,23 +423,94 @@ function checkRequirements() {
+@@ -295,23 +423,88 @@ function checkRequirements() {
  	}
  }
  
@@ -11306,19 +11301,12 @@ index 09123e8..83fc40a 100644
 +			FIntDebugForceMSAASamples: "1",
 +			FIntFRMMinGrassDistance: "0",
 +			FIntFRMMaxGrassDistance: "0",
-+			// The frame-rate manager's web profile aims low (games settle around 30–45 fps on these
-+			// Chromebooks, with hitches as it trades quality up and down). A constant 20 ms target keeps
-+			// it lowering quality until frames are steady. These flags aren't in the pinned set, so both
-+			// spellings (static and dynamic) are given; the engine reads the one it knows.
-+			FFlagFRMUseConstantFrameTimeTarget: "True",
-+			DFFlagFRMUseConstantFrameTimeTarget: "True",
-+			FIntFRMConstantFrameTimeTargetMs: "20",
-+			DFIntFRMConstantFrameTimeTargetMs: "20",
-+			FIntFRMConstantFrameTimeTargetMsStatic: "20",
-+			DFIntFRMConstantFrameTimeTargetMsStatic: "20",
++			// No constant frame-time target: a 20 ms one held quality at level 1 for the whole visit on
++			// these Chromebooks (blurry textures, throttled animations). Roblox's own manager raises it
++			// when the frame rate allows; the visit still starts at qualityCap.
 +		},
 +	},
-+	balanced: { pixels: 1920 * 1080, qualityCap: 8, flags: { FIntDebugForceMSAASamples: "1" } },
++	balanced: { pixels: 2560 * 1440, qualityCap: 8, flags: { FIntDebugForceMSAASamples: "1" } },
 +	high: { pixels: Infinity, flags: {} },
 +};
 +
@@ -11338,11 +11326,12 @@ index 09123e8..83fc40a 100644
 +	if (!Number.isFinite(profile.pixels)) return 1;
 +	const dpr = window.devicePixelRatio || 1;
 +	const area = Math.max(screen.width * screen.height, innerWidth * innerHeight) * dpr * dpr;
-+	return area <= profile.pixels ? 1 : Math.max(0.5, Math.round(Math.sqrt(profile.pixels / area) * 100) / 100);
++	// A slight downscale (0.85 or more) blurs everything, text included, for little gain: draw at full size.
++	return area <= profile.pixels || profile.pixels / area >= 0.7225 ? 1 : Math.max(0.5, Math.round(Math.sqrt(profile.pixels / area) * 100) / 100);
  }
  
  function startNetWorker(options) {
-@@ -330,7 +529,16 @@ function startNetWorker(options) {
+@@ -330,7 +523,16 @@ function startNetWorker(options) {
  		worker.postMessage({ type: "port" }, [ch.port1]);
  		return ch.port2;
  	};
@@ -11360,7 +11349,7 @@ index 09123e8..83fc40a 100644
  	navigator.serviceWorker.addEventListener("message", (e) => {
  		if (e.data?.type === "webblox:need-bridge") giveBridge();
  	});
-@@ -366,7 +574,7 @@ function startNetWorker(options) {
+@@ -366,7 +568,7 @@ function startNetWorker(options) {
  
  function wispProblem(err, wispUrl) {
  	return Object.assign(
@@ -11369,7 +11358,7 @@ index 09123e8..83fc40a 100644
  		{ title: "Connection failed" },
  	);
  }
-@@ -401,6 +609,7 @@ function startTunnelWorker(options) {
+@@ -401,6 +603,7 @@ function startTunnelWorker(options) {
  }
  
  async function main() {
@@ -11377,7 +11366,7 @@ index 09123e8..83fc40a 100644
  	installWebTransportShim(window, { client: () => pageClientId });
  	installExitHooks();
  	installDiagnostics();
-@@ -409,6 +618,9 @@ async function main() {
+@@ -409,6 +612,9 @@ async function main() {
  	let placeId = params.get("placeId");
  	let gameId = params.get("gameId");
  	const followUserId = params.get("followUserId");
@@ -11387,7 +11376,7 @@ index 09123e8..83fc40a 100644
  	if (!placeId && !followUserId) {
  		location.replace(APP_BASE.href);
  		return;
-@@ -416,31 +628,137 @@ async function main() {
+@@ -416,31 +622,137 @@ async function main() {
  
  	if (!(await ensureIsolated())) return;
  	checkRequirements();
@@ -11527,7 +11516,7 @@ index 09123e8..83fc40a 100644
  		client: pageClientId,
  		origin: location.origin,
  	});
-@@ -448,10 +766,11 @@ async function main() {
+@@ -448,10 +760,11 @@ async function main() {
  	setStatus("Connecting…");
  	const net = startNetWorker({
  		wispUrl: settings.wispUrl,
@@ -11540,7 +11529,7 @@ index 09123e8..83fc40a 100644
  	});
  	await net.ready;
  
-@@ -471,7 +790,7 @@ async function main() {
+@@ -471,7 +784,7 @@ async function main() {
  		back.searchParams.set("return", location.href);
  		await prompt(
  			"You're not signed in. Roblox needs an account to join games (without one, joining fails with error 524).",
@@ -11549,7 +11538,7 @@ index 09123e8..83fc40a 100644
  			{ label: "Try anyway" },
  		);
  	}
-@@ -492,6 +811,10 @@ async function main() {
+@@ -492,6 +805,10 @@ async function main() {
  	url.search = "";
  	url.searchParams.set("placeId", placeId);
  	if (gameId) url.searchParams.set("gameId", gameId);
@@ -11728,7 +11717,7 @@ index ab939b6..f58ba99 100644
  .btn.ghost {
  	margin-top: 10px;
 diff --git a/src/player/sw.js b/src/player/sw.js
-index 154fed5..7511c46 100644
+index 154fed5..a1d92e3 100644
 --- a/src/player/sw.js
 +++ b/src/player/sw.js
 @@ -26,6 +26,48 @@ const ORIGIN = self.location.origin;
@@ -11780,17 +11769,18 @@ index 154fed5..7511c46 100644
  self.addEventListener("install", () => self.skipWaiting());
  self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
  
-@@ -77,6 +119,9 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
+@@ -77,6 +119,10 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
  	headers.delete("content-length");
  	headers.set("Cross-Origin-Opener-Policy", "same-origin");
  	headers.set("Cross-Origin-Embedder-Policy", "require-corp");
++	headers.set("Document-Isolation-Policy", "isolate-and-credentialless");
 +	// Inside Veil the player is a frame of a page that isn't isolated (Veil keeps its popups and frames). This
 +	// isolates the player's own document and workers, as Veil's virtual machines are.
-+	headers.set("Document-Isolation-Policy", "isolate-and-credentialless");
++	
  	headers.set("Cross-Origin-Resource-Policy", "same-origin");
  	for (const [k, v] of Object.entries(extra)) headers.set(k, v);
  	const body = method === "HEAD" || NULL_BODY.has(res.status) ? null : res.body;
-@@ -90,7 +135,7 @@ async function sameOrigin(event, url) {
+@@ -90,7 +136,7 @@ async function sameOrigin(event, url) {
  	const href = url.href.split("#")[0];
  	if (!enginePrefix || !href.startsWith(enginePrefix)) {
  		try {
@@ -11799,7 +11789,7 @@ index 154fed5..7511c46 100644
  		} catch {
  			return Response.error();
  		}
-@@ -104,7 +149,35 @@ async function sameOrigin(event, url) {
+@@ -104,7 +150,35 @@ async function sameOrigin(event, url) {
  		if (cfg.wasmSize) extra["Content-Length"] = String(cfg.wasmSize);
  	}
  	try {
@@ -11835,7 +11825,7 @@ index 154fed5..7511c46 100644
  		if (rel === "WebClient.js" && req.destination === "worker" && res.ok) {
  			res = new Response(workerPrelude(event.clientId) + (await res.text()), {
  				status: 200,
-@@ -120,9 +193,9 @@ async function sameOrigin(event, url) {
+@@ -120,9 +194,9 @@ async function sameOrigin(event, url) {
  
  // Engine files never change within a version, so they are cached by version, which also
  // keeps the ~100 MB WebClient.wasm out of the HTTP cache's size limits.
@@ -11847,7 +11837,7 @@ index 154fed5..7511c46 100644
  	if (hit) return hit;
  	let res;
  	if (cfg.mode === "cdn" && !rel.startsWith("flags/")) {
-@@ -133,9 +206,9 @@ async function engineFile(event, cfg, rel, href) {
+@@ -133,9 +207,9 @@ async function engineFile(event, cfg, rel, href) {
  			headers: { "Content-Type": "application/wasm" },
  		});
  	} else {
@@ -11859,7 +11849,7 @@ index 154fed5..7511c46 100644
  		const copy = new Response(res.clone().body, {
  			status: 200,
  			headers: { "Content-Type": res.headers.get("Content-Type") || "application/octet-stream" },
-@@ -145,9 +218,23 @@ async function engineFile(event, cfg, rel, href) {
+@@ -145,9 +219,23 @@ async function engineFile(event, cfg, rel, href) {
  	return res;
  }
  
@@ -11884,7 +11874,7 @@ index 154fed5..7511c46 100644
  	let index = 0;
  	let reader = null;
  	return new ReadableStream({
-@@ -238,6 +325,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
+@@ -238,6 +326,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
  	return new Response(nullBody ? null : body, { status: code, statusText: statusText || "", headers: out });
  }
  
@@ -11912,7 +11902,7 @@ index 154fed5..7511c46 100644
  // rbxcdn content is public; when the browser can reach it directly with CORS, that is
  // cheaper than tunnelling it. Hosts that fail are sent through Wisp for a while.
  const directFailed = new Map();
-@@ -262,6 +370,8 @@ async function proxied(event, url) {
+@@ -262,6 +371,8 @@ async function proxied(event, url) {
  	const req = event.request;
  	try {
  		if (isRbxCdnHost(url.hostname) && (req.method === "GET" || req.method === "HEAD")) {
@@ -11921,7 +11911,7 @@ index 154fed5..7511c46 100644
  			const direct = await tryDirect(req, url);
  			if (direct) return direct;
  		}
-@@ -288,7 +398,10 @@ let nextId = 1;
+@@ -288,7 +399,10 @@ let nextId = 1;
  
  self.addEventListener("message", (event) => {
  	const data = event.data;

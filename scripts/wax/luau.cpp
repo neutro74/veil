@@ -285,7 +285,7 @@ extern "C" const char* wax_compile_hex(const char* source, int len)
     {
         Luau::CompileOptions opt;
         opt.optimizationLevel = 2;
-        opt.debugLevel = 0;
+        opt.debugLevel = 1; // line numbers and function names, so errors say where (lib/util:12: …)
         std::string bc = Luau::compile(std::string(source, size_t(len)), opt);
         static const char* D = "0123456789abcdef";
         hex.resize(bc.size() * 2);

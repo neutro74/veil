@@ -497,7 +497,7 @@ queries per join are possible.
 - Drawing is Instance-backed and approximate; `DrawingImmediate`/`DrawFont` are missing.
 - `saveinstance`/`saveplace` write XML `.rbxmx`/`.rbxlx`, not binary `.rbxm`/`.rbxl`.
 - RemoteSpy misses `OnClientEvent` connections made before `remotespy.start()`.
-- RemoteSpy outgoing `FireServer`/`InvokeServer` is not captured (native NAMECALL/C-method hook needed).
+- RemoteSpy outgoing is captured by the engine method-slot trampolines (FireServer 17723, InvokeServer 17722); env-created remotes log FireServer through the WaX proxy and InvokeServer natively.
 - `hookfunction` (and C↔Lua hooking) is unavailable: `N.swap`/`N.hookmap` hang the client.
 - RakNet has been removed entirely.
 - AI requires `DEEPSEEK_API_KEY` on the app server; not set in the shell.
@@ -507,7 +507,7 @@ queries per join are possible.
 
 # Next immediate actions
 
-0. Outgoing RemoteSpy: native C-method trampoline (layout in `~/wax/NOTES.md`).
+0. [x] Outgoing RemoteSpy: native C-method trampoline (layout in `~/wax/NOTES.md`). Live 2026-12-11.
 0. `getscriptbytecode(script)`: needs the Script-instance bytecode field (a18 Instance layout);
    script Proto chunks are released after loading, so the retained-chunk trick does not apply.
 1. Rejoin the player with the new bootstrap and verify `remotespy`:

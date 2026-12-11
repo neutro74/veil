@@ -8,7 +8,7 @@ import { available, request } from './explorer.js';
 import { waxRequest, executorReady } from './exec.js';
 import { push as pushLog } from './log.svelte.js';
 
-export const workspace = $state({ status: 'empty', expanded: {}, selected: null, depth: 2, query: '', renaming: null, split: 0.5, cats: {} });
+export const workspace = $state({ status: 'empty', expanded: {}, selected: null, depth: 2, query: '', renaming: null, note: '', split: 0.5, cats: {} });
 export const files = $state({ status: 'empty', items: [], selected: null, query: '', live: false, closed: {}, problems: null, busy: null });
 
 // Opens every instance shallower than depth, closes the rest.
@@ -32,12 +32,12 @@ if (hasSaved()) {
 }
 
 let wsTimer;
-export async function loadWorkspace({ fresh = false, live = true } = {}) {
+export async function loadWorkspace({ fresh = false, live: tryLive = true } = {}) {
   clearTimeout(wsTimer);
   workspace.status = 'loading';
   workspace.selected = null;
   // If a game is running, the Explorer shows the live client instead of the sample place.
-  if (live && available()) {
+  if (tryLive && available()) {
     try {
       const pong = await request('ping', {}, 1800);
       if (pong?.ok) {
@@ -51,13 +51,12 @@ export async function loadWorkspace({ fresh = false, live = true } = {}) {
         return;
       }
     } catch {}
-  }
+    workspace.note = "The game didn't answer, so this is the sample place. Use Connect to the game to try again.";
+  } else workspace.note = '';
   live.on = false;
-  wsTimer = setTimeout(() => {
-    loadPlace({ fresh });
-    expandTo(workspace.depth);
-    workspace.status = 'ready';
-  }, 700);
+  loadPlace({ fresh });
+  expandTo(workspace.depth);
+  workspace.status = 'ready';
 }
 export function clearWorkspace() {
   clearTimeout(wsTimer);

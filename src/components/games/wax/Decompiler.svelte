@@ -76,7 +76,9 @@
         .split('\n')
         .map((l) => /^(.*) \[([^\]]+)\]\s*$/.exec(l.trim()))
         .filter(Boolean)
-        .map((m) => ({ path: m[1], cls: m[2] }));
+        .map((m) => ({ path: m[1], cls: m[2] }))
+        // The game's own scripts first; Roblox's CoreGui and core packages after them.
+        .sort((a, b) => /^(CoreGui|CorePackages)\b/.test(a.path) - /^(CoreGui|CorePackages)\b/.test(b.path));
       if (!scripts.length) notice('No client scripts found');
       else if (!picked || !scripts.some((s) => s.path === picked)) picked = scripts[0].path;
     } catch (e) {
@@ -208,8 +210,12 @@
     <div class="wxp-empty">
       <span class="wxp-glyph"><Braces size={18} /></span>
       <p>Nothing decompiled yet</p>
-      <small>{hasGame ? 'Pick a live script above, or paste a bytecode blob.' : 'Start a game to read its scripts, or paste a bytecode blob.'}</small>
-      <div class="wxp-actions"><button class="wxp-pill" onclick={() => (mode = 'blob')}>Paste a blob</button>{#if hasGame}<button class="wxp-pill" onclick={loadScripts}>Load scripts</button>{/if}</div>
+      <small>{!hasGame ? 'Start a game to read its scripts, or paste a bytecode blob.' : picked ? `${scripts.length} live scripts. Decompile the one above, pick another, or paste a bytecode blob.` : 'Load the game\'s scripts, or paste a bytecode blob.'}</small>
+      <div class="wxp-actions">
+        {#if hasGame && picked}<button class="wxp-pill strong" onclick={readLive} title={picked}>Decompile {label(picked)}</button>
+        {:else if hasGame}<button class="wxp-pill" onclick={loadScripts} disabled={loadingList}>Load scripts</button>{/if}
+        <button class="wxp-pill" onclick={() => (mode = 'blob')}>Paste a blob</button>
+      </div>
     </div>
   {:else}
     <header class="head">
@@ -565,5 +571,20 @@
     border-top: 1px solid var(--line);
     color: var(--faint);
     font-size: 11.5px;
+  }
+  .caveat {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+    color: #ffb86b;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .caveat :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
 </style>

@@ -9,14 +9,15 @@
   import { flip } from 'svelte/animate';
   import { lib, prefs, byId, create, openTab, closeTab, moveTab, keyLabel } from '../../lib/wax/store.svelte.js';
   import { waxUi, notice } from '../../lib/wax/ui.svelte.js';
-  import { push } from '../../lib/wax/log.svelte.js';
-  import { flyIn, grow } from '../../lib/wax/motion.js';
+  import { push, tally, compact } from '../../lib/wax/log.svelte.js';
+  import { flyIn, grow, columnIn } from '../../lib/wax/motion.js';
   import { workspace as ws, reveal } from '../../lib/wax/panes.svelte.js';
   import { iconOf } from '../../lib/wax/classes.js';
   import * as analyzer from '../../lib/wax/analyzer.js';
   import { edit, write } from '../../lib/wax/ai.js';
   import { preload, refreshGameContext } from '../../lib/wax/context.js';
   import { executorReady, runScript, waxRequest } from '../../lib/wax/exec.js';
+  import { needsBundle, bundleSource, graph } from '../../lib/wax/bundle.js';
   import { hooks as hk } from '../../lib/wax/tools.svelte.js';
   import Editor from './wax/Editor.svelte';
   import Library from './wax/Library.svelte';
@@ -34,12 +35,20 @@
   import Actors from './wax/Actors.svelte';
   import './wax/pane.css';
   import VeilbloxMark from './VeilbloxMark.svelte';
-  import { Play, Plus, X, Sparkles, Settings2, PanelLeft, CircleX, TriangleAlert, CircleCheck, Wand2, LoaderCircle, FolderTree, Files as FilesIcon, FileText, ChevronRight, Undo2, Save, LocateFixed, Braces, Link, Type, Cpu } from '@lucide/svelte';
+  import { Play, Plus, X, Sparkles, Settings2, PanelLeft, CircleX, TriangleAlert, CircleCheck, Wand2, LoaderCircle, FolderTree, Files as FilesIcon, FileText, ChevronRight, Undo2, Save, LocateFixed, Braces, Link, Type, Cpu, PanelRight, Terminal } from '@lucide/svelte';
 
   let { onclose } = $props();
+  // The width the panel may use (its container less the 16 px margins), so the library can step aside when the
+  // assistant and an inspector pane would otherwise squeeze the editor.
+  let room = $state(innerWidth);
   onMount(() => {
     preload();
     refreshGameContext();
+    const host = panel?.parentElement;
+    if (!host) return;
+    const ro = new ResizeObserver(() => (room = host.clientWidth));
+    ro.observe(host);
+    return () => ro.disconnect();
   });
 
   // Warm the assistant's docs (Roblox API, WaX API) while the panel is open.
@@ -76,6 +85,10 @@
   );
 
   const errors = $derived(problems.filter((p) => p.severity === 'error').length);
+  // The console's totals across WaX and Roblox, on the footer's Console button.
+  // Only WaX's own lines: the game's console is full of the game's own warnings, which aren't the user's to fix.
+  const logErrors = $derived(tally.wax?.error ?? 0);
+  const logWarns = $derived(tally.wax?.warn ?? 0);
   const warnings = $derived(problems.length - errors);
 
   async function run() {
@@ -88,14 +101,17 @@
           return;
         }
       }
-      // Compile in the editor's Luau, then hand the envelope to the in-client loader.
-      const hex = await analyzer.compile(script.code);
+      // Compile in the editor's Luau, then hand the envelope to the in-client loader. Every Run goes through the
+      // project loader (lib/wax/bundle.js): it brings in any project files the script requires, and errors name
+      // the file and line ("Welcome:3: …") instead of the loader's envelope.
+      const bundled = needsBundle(script);
+      const hex = await analyzer.compile(await bundleSource(script));
       if (!executorReady()) {
         notice('Start a game in Veilblox to run scripts.');
         return;
       }
       await runScript(hex);
-      push(`[wax] Sent ${script.name} to the game`, 'info');
+      push(bundled ? `Running ${script.name} with ${graph(script).mods.size - 1} required file(s)` : `Running ${script.name}`, 'info');
       notice('Sent to the game.');
     } catch (e) {
       notice(`Could not run: ${e?.message || e}`);
@@ -151,6 +167,11 @@
     { id: 'actors', label: 'Actors', icon: Cpu },
   ];
   const toggleTools = (id) => (prefs.tools = prefs.tools === id ? null : id);
+  // The header's one inspector button: opens the pane last used, or closes the inspector.
+  const toggleInspector = () => (prefs.tools = prefs.tools ? null : (prefs.lastTool ?? 'workspace'));
+  $effect(() => {
+    if (prefs.tools) prefs.lastTool = prefs.tools;
+  });
   // The pane last shown, so the inspector keeps its contents while it slides shut.
   let lastTool = 'workspace';
   const pane = $derived((lastTool = prefs.tools ?? lastTool));
@@ -298,7 +319,19 @@
   }
 
   // The chat and the inspector get their own room: the panel grows by their width rather than squeezing the editor.
-  const extra = $derived((chat ? 340 : 0) + (prefs.tools ? 340 : 0));
+  const extra = $derived((chat ? 360 : 0) + (prefs.tools ? 340 : 0));
+  // The editor keeps at least 420 px: with less, the library hides until there is room again (or it is asked for).
+  const crowded = $derived(prefs.dock !== 'float' && Math.min(prefs.width + extra, room - 32) - extra - 220 < 420);
+  let libraryAsked = $state(false);
+  const showLibrary = $derived(prefs.library && (!crowded || libraryAsked));
+  $effect(() => {
+    if (!crowded) libraryAsked = false;
+  });
+  function toggleLibrary() {
+    if (crowded && prefs.library && !libraryAsked) libraryAsked = true;
+    else if (showLibrary) prefs.library = libraryAsked = false;
+    else prefs.library = true;
+  }
   const geometry = $derived(
     prefs.dock === 'float'
       ? `left:${prefs.float.x}px;top:${prefs.float.y}px;width:${prefs.float.w + extra}px;height:${prefs.float.h}px`
@@ -328,22 +361,20 @@
 >
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header onpointerdown={(e) => drag(e, 'move')}>
-    <button class="icon" class:on={prefs.library} onclick={() => (prefs.library = !prefs.library)} aria-label="Script library"><PanelLeft size={15} /></button>
+    <button class="icon" class:on={showLibrary} onclick={toggleLibrary} aria-label="Script library" title={crowded && !showLibrary && prefs.library ? 'Script library (hidden to make room)' : 'Script library'}><PanelLeft size={15} /></button>
     <VeilbloxMark size={18} />
     <b>Veil WaX</b>
     <span class="beta">Beta</span>
     <span class="grow"></span>
-    {#each TOOLS as t (t.id)}
-      <button class="icon" class:on={prefs.tools === t.id} onclick={() => toggleTools(t.id)} aria-label={t.label} aria-pressed={prefs.tools === t.id} title={t.label}><t.icon size={15} /></button>
-    {/each}
-    <button class="icon" class:on={chat} onclick={() => (chat = !chat)} aria-label="Assistant" title="Assistant"><Sparkles size={15} /></button>
+    <button class="icon" class:on={!!prefs.tools} onclick={toggleInspector} aria-label="Inspector" aria-pressed={!!prefs.tools} title="Inspector: Workspace, Files, Decompiler, Hooks, Fonts, Actors"><PanelRight size={15} /></button>
+    <button class="icon" class:on={chat} onclick={() => (chat = !chat)} aria-label="Agent" title="Agent"><Sparkles size={15} /></button>
     <button class="icon" class:on={settings} onclick={() => (settings = !settings)} aria-label="Settings" title="Settings"><Settings2 size={15} /></button>
     <button class="icon" onclick={() => onclose?.()} aria-label="Close" title="Close ({keyLabel()})"><X size={16} /></button>
   </header>
 
   <div class="body">
-    {#if prefs.library}
-      <div class="side" transition:slide={{ axis: 'x', duration: 200 }}><Library onwrite={() => (writing = { text: '', preview: '', busy: false })} /></div>
+    {#if showLibrary}
+      <div class="side" in:columnIn={{ x: -10 }}><Library onwrite={() => (writing = { text: '', preview: '', busy: false })} /></div>
     {/if}
 
     <div class="main">
@@ -456,8 +487,14 @@
           {:else}<CircleX size={13} class="err" /> {errors} <TriangleAlert size={13} class="warn" /> {warnings}{/if}
         </button>
         <span class="muted">Ln {cursor.line}, Col {cursor.col}{cursor.selected ? ` (${cursor.selected} selected)` : ''}</span>
-        <span class="muted">{prefs.strict ? 'Strict' : 'Nonstrict'}</span>
+        <span class="muted mode">{prefs.strict ? 'Strict' : 'Nonstrict'}</span>
         <span class="grow"></span>
+        <button class="ctoggle" class:on={prefs.output} onclick={() => (prefs.output = !prefs.output)} aria-expanded={prefs.output} title={prefs.output ? 'Hide console' : 'Show console'} aria-label={prefs.output ? 'Hide console' : 'Show console'}>
+          <Terminal size={13} />
+          <span class="clabel">Console</span>
+          {#if logErrors}<span class="err-n"><CircleX size={11} /> {compact(logErrors)}</span>{/if}
+          {#if logWarns}<span class="warn-n"><TriangleAlert size={11} /> {compact(logWarns)}</span>{/if}
+        </button>
         <button class="ghost" onclick={() => save({ formatOnly: true })} disabled={!script} title="Format (Shift+Alt+F)">Format</button>
         <button class="run" onclick={run} disabled={!script} title="Ctrl+Enter"><Play size={12} fill="currentColor" strokeWidth={0} /> Run</button>
       </footer>
@@ -468,7 +505,7 @@
     {/if}
 
     {#if prefs.tools}
-      <aside class="tools" aria-label="Inspector" transition:flyIn|global={{ x: 16, duration: 340 }}>
+      <aside class="tools" aria-label="Inspector" in:columnIn={{ x: 12 }}>
         <div class="seg" role="tablist">
           {#each TOOLS as t (t.id)}
             <button role="tab" class:on={pane === t.id} aria-selected={pane === t.id} aria-label={t.label} title={t.label} onclick={() => (prefs.tools = t.id)}><t.icon size={13} />{#if pane === t.id}<span class="lbl" transition:grow={{ duration: 240 }}>{t.label}</span>{/if}</button>
@@ -515,13 +552,12 @@
     min-width: 0;
     border-radius: var(--radius);
     border: 1px solid var(--line);
-    background: color-mix(in srgb, var(--bg) 96%, transparent);
-    backdrop-filter: blur(18px);
+    /* Opaque, without a backdrop blur: over a running game a blur is redrawn every game frame. The width snaps when
+       a column opens (the column itself fades in), so the editor isn't laid out again on every animation frame. */
+    background: var(--bg);
     box-shadow: 0 24px 70px -18px rgba(0, 0, 0, 0.75);
     overflow: hidden;
-    transition:
-      opacity var(--t-fast),
-      width var(--t) var(--glide);
+    transition: opacity var(--t-fast);
   }
   :global(body.wax-dragging) {
     user-select: none;
@@ -573,13 +609,17 @@
     min-height: 0;
     display: flex;
   }
+  /* The library keeps its width while it slides, so its rows are clipped rather than squeezed and rewrapped. */
   .side {
     display: flex;
     min-height: 0;
+    overflow: hidden;
+    flex: none;
   }
   .main {
     flex: 1;
     min-width: 0;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
   }
@@ -916,13 +956,77 @@
     display: flex;
     flex-direction: column;
   }
+  /* Narrow editor: the mode, then the cursor position, then Format and the Console label go, so Run always fits.
+     Anything still too wide shrinks with an ellipsis rather than pushing Run off the edge. */
+  @container (max-width: 640px) {
+    footer .mode {
+      display: none;
+    }
+  }
+  @container (max-width: 560px) {
+    footer .muted {
+      display: none;
+    }
+  }
+  @container (max-width: 420px) {
+    footer .ghost,
+    footer .clabel {
+      display: none;
+    }
+  }
+  footer > .status,
+  footer > .muted {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  footer .run {
+    flex: none;
+  }
+  .ctoggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    color: var(--muted);
+    flex: none;
+    transition:
+      background var(--t-fast) var(--ease),
+      color var(--t-fast) var(--ease);
+  }
+  .ctoggle:hover,
+  .ctoggle.on {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .ctoggle .err-n,
+  .ctoggle .warn-n {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ctoggle .err-n {
+    color: #ff7b7b;
+  }
+  .ctoggle .warn-n {
+    color: #ffb86b;
+  }
+  @container (max-width: 440px) {
+    .ctoggle .clabel {
+      display: none;
+    }
+  }
   footer {
     overflow: hidden;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     height: 40px;
-    padding: 0 8px 0 8px;
+    padding: 0 8px;
     flex: none;
     border-top: 1px solid var(--line);
     font-size: 12px;

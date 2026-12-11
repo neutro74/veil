@@ -1,6 +1,7 @@
 // CodeMirror extensions for Veil WaX: Luau's diagnostics, completions and hover types from the analyser, the
 // assistant's proposed changes shown as an inline diff, and inline suggestions (ghost text).
 import { EditorView, Decoration, WidgetType, ViewPlugin, hoverTooltip, keymap } from '@codemirror/view';
+import { projectAware } from './project.js';
 import { StateField, StateEffect, Prec } from '@codemirror/state';
 import { linter, forceLinting } from '@codemirror/lint';
 import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
@@ -44,13 +45,15 @@ function docNode({ type, doc, name }) {
 }
 
 // Diagnostics: problems(list) gets every check's results; fix(diagnostic) asks the assistant to fix one.
-export function diagnostics({ strict, problems, fix }) {
+export function diagnostics({ strict, problems, fix, path = () => '' }) {
   return linter(
     async (view) => {
       const doc = view.state.doc;
       let list;
       try {
         list = await analyzer.check(doc.toString(), strict());
+        // Requires of other project files resolve when the script runs (lib/wax/bundle.js); the checker can't see them.
+        list = projectAware(list.map((d) => ({ ...d, line: d.from[0] + 1 })), doc.toString(), path());
       } catch {
         return [];
       }

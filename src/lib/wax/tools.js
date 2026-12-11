@@ -6,6 +6,17 @@ import { readScriptHex, readScriptSource, listScripts } from './scriptread.js';
 import { decompileHex, disassembleHex, diagnoseHex } from './decompile.js';
 import * as analyzer from './analyzer.js';
 import { lib, create as createScript, byId } from './store.svelte.js';
+import { bundleSource } from './bundle.js';
+import * as project from './project.js';
+import { projectAware, lineOf } from './project.js';
+
+const fileOp = (f) => {
+  try {
+    return f();
+  } catch (e) {
+    return 'Failed: ' + (e?.message || e);
+  }
+};
 
 const fn = (name, description, properties = {}, required = []) => ({
   type: 'function',
@@ -37,11 +48,28 @@ export const WAX_TOOLS = [
   fn('run_luau', 'Run Luau in the running game and return print/warn output and the return value. mode "wax" (executor env) or "roblox" (game console env).', { source: { type: 'string' }, mode: { type: 'string' }, timeout: { type: 'integer' } }, ['source']),
   fn('typecheck_luau', 'Type-check Luau source with Roblox definitions and return diagnostics.', { source: { type: 'string' }, strict: { type: 'boolean' } }, ['source']),
   fn('typecheck_project', 'Type-check every file in the user\'s WaX project library and return diagnostics grouped by file.', { strict: { type: 'boolean' } }, []),
-  fn('run_project_file', 'Run a file from the WaX project library by path or name.', { path: { type: 'string' }, mode: { type: 'string' } }, ['path']),
-  fn('list_project_files', 'List the user\'s WaX project library (folders and files).', {}, []),
-  fn('read_project_file', 'Read a file from the WaX project library by path or name.', { path: { type: 'string' } }, ['path']),
-  fn('write_project_file', 'Create or overwrite a file in the WaX project library. Use folder paths like "lib/util".', { path: { type: 'string' }, code: { type: 'string' } }, ['path', 'code']),
+  fn('run_project_file', 'Run a project file in the live game, together with every project file it require()s, and return its print/warn output, errors and return value.', { path: { type: 'string' }, mode: { type: 'string', enum: ['wax', 'roblox'] } }, ['path']),
+  fn('list_project_files', 'List the user\'s WaX project (folders and files, with line counts).', {}, []),
+  fn('read_project_file', 'Read a project file with line numbers. Always read a file before editing it.', { path: { type: 'string' } }, ['path']),
+  fn('write_project_file', 'Create a project file, or replace a whole file. Paths use folders, e.g. "lib/signal". Prefer edit_project_file for changes to an existing file.', { path: { type: 'string' }, code: { type: 'string' } }, ['path', 'code']),
+  fn(
+    'edit_project_file',
+    'Change an existing project file with exact find/replace edits, applied in order. Each "find" must match the current text exactly (whitespace included) and occur once, unless all is true.',
+    { path: { type: 'string' }, edits: { type: 'array', items: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' }, all: { type: 'boolean' } }, required: ['find', 'replace'] } } },
+    ['path', 'edits'],
+  ),
+  fn('delete_project_file', 'Delete a project file.', { path: { type: 'string' } }, ['path']),
+  fn('move_project_file', 'Rename or move a project file to a new path (folders are created as needed). Update require() paths that pointed at it.', { path: { type: 'string' }, to: { type: 'string' } }, ['path', 'to']),
+  fn('open_project_file', 'Open a project file in the editor so the user sees it.', { path: { type: 'string' } }, ['path']),
 ];
+
+// Handled by the agent loop itself (it updates the plan shown above the conversation).
+export const PLAN_TOOL = fn(
+  'update_plan',
+  'Show or update your plan for a multi-step task: the whole list each time, each step with a status.',
+  { steps: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'active', 'done'] } }, required: ['title', 'status'] } } },
+  ['steps'],
+);
 
 const luaStr = (s) => '"' + String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
 
@@ -126,13 +154,19 @@ async function gameTool(lua) {
   }
 }
 
-// Runs source with print/warn captured, so the assistant sees console output as well as the return value.
+// Runs source with print/warn captured, so the assistant sees console output as well as the return value. The page
+// compiles it (the client has no compiler), so a syntax error comes straight back without a trip to the game.
 async function runLuau(source, mode = 'wax', timeout = 20000, name = 'assistant') {
   if (!executorReady()) return 'No game is running. Start a game in Veilblox first.';
   const src = String(source ?? '');
   if (!src.trim()) return 'Nothing to run.';
-  const lua = `local src = ${luaStr(src)}
-local out = {}
+  let hex;
+  try {
+    hex = await analyzer.compile(src);
+  } catch (e) {
+    return 'compile error: ' + (e?.message || e);
+  }
+  const lua = `local out = {}
 local env = setmetatable({}, { __index = getfenv(0) })
 local function fmt(...)
   local t = {}
@@ -141,14 +175,31 @@ local function fmt(...)
 end
 env.print = function(...) out[#out + 1] = fmt(...) end
 env.warn = function(...) out[#out + 1] = "warn: " .. fmt(...) end
-local f, err = loadstring(src, ${luaStr(name)})
-if type(f) ~= "function" then return "compile error: " .. tostring(err) end
+local blob = (${luaStr(hex)}):gsub("%x%x", function(c) return string.char(tonumber(c, 16)) end)
+local f, err = loadstring(blob, ${luaStr('=' + name)})
+if type(f) ~= "function" then return "load error: " .. tostring(err) end
 if setfenv then pcall(setfenv, f, env) end
-local ok, a, b, c = pcall(f)
+local ok, a, b = pcall(f)
 if not ok then out[#out + 1] = "error: " .. tostring(a)
-elseif a ~= nil then out[#out + 1] = "return: " .. tostring(a)
-elseif b ~= nil then out[#out + 1] = "return: " .. tostring(a) .. ", " .. tostring(b) end
+elseif a ~= nil then out[#out + 1] = "return: " .. tostring(a) .. (b ~= nil and (", " .. tostring(b)) or "") end
 return table.concat(out, "\\n")`;
+  try {
+    const text = await waxRequest(lua, timeout, mode === 'roblox' ? 'roblox' : 'wax');
+    return String(text ?? '').slice(0, 60000) || '(no output)';
+  } catch (e) {
+    return 'Failed: ' + (e?.message || e);
+  }
+}
+
+// Runs a project file with the files it requires (lib/wax/bundle.js), output captured.
+async function runProject(f, mode = 'wax', timeout = 30000) {
+  if (!executorReady()) return 'No game is running. Start a game in Veilblox first.';
+  let lua;
+  try {
+    lua = await bundleSource(f, { capture: true });
+  } catch (e) {
+    return 'error: ' + (e?.message || e);
+  }
   try {
     const text = await waxRequest(lua, timeout, mode === 'roblox' ? 'roblox' : 'wax');
     return String(text ?? '').slice(0, 60000) || '(no output)';
@@ -284,7 +335,7 @@ export async function runWaxTool(name, a = {}) {
       try {
         const problems = await analyzer.check(String(a.source ?? ''), a.strict !== false);
         if (!problems.length) return 'No problems.';
-        return problems.map((p) => `line ${p.line}: ${p.severity || 'error'}: ${p.message}`).join('\n');
+        return problems.map((p) => `line ${lineOf(p)}: ${p.severity || 'error'}: ${p.message}`).join('\n');
       } catch (e) {
         return 'Type checker unavailable: ' + (e?.message || e);
       }
@@ -294,10 +345,10 @@ export async function runWaxTool(name, a = {}) {
       const out = [];
       for (const f of lib.data.scripts) {
         try {
-          const problems = await analyzer.check(f.code, strict);
+          const problems = projectAware(await analyzer.check(f.code, strict), f.code, projectPath(f));
           if (!problems.length) continue;
           out.push(`${projectPath(f)}:`);
-          for (const p of problems.slice(0, 50)) out.push(`  line ${p.line}: ${p.severity || 'error'}: ${p.message}`);
+          for (const p of problems.slice(0, 50)) out.push(`  line ${lineOf(p)}: ${p.severity || 'error'}: ${p.message}`);
         } catch (e) {
           out.push(`${projectPath(f)}: checker failed: ${e?.message || e}`);
         }
@@ -307,25 +358,27 @@ export async function runWaxTool(name, a = {}) {
     case 'run_project_file': {
       const f = findProjectFile(a.path);
       if (!f) return 'No project file named ' + a.path + '. Use list_project_files.';
-      return runLuau(f.code, a.mode, 20000, f.name);
+      return runProject(f, a.mode);
     }
     case 'list_project_files':
       return projectListing();
     case 'read_project_file': {
       const f = findProjectFile(a.path);
-      return f ? `-- ${projectPath(f)}\n${f.code}` : 'No project file named ' + a.path + '.';
+      if (!f) return 'No project file named ' + a.path + '. Use list_project_files.';
+      const lines = f.code.split('\n');
+      const w = String(lines.length).length;
+      return `-- ${projectPath(f)} (${lines.length} lines)\n` + lines.map((l, i) => `${String(i + 1).padStart(w)}| ${l}`).join('\n');
     }
-    case 'write_project_file': {
-      const path = String(a.path || '').trim().replace(/^\/+/, '');
-      if (!path) return 'A path is required.';
-      const parts = path.split('/');
-      const name = parts.pop();
-      const folder = parts.join('/');
-      const existing = lib.data.scripts.find((s) => projectPath(s) === path || (!folder && s.name === name));
-      if (existing) { existing.code = String(a.code ?? ''); existing.updated = Date.now(); }
-      else createScript({ name, code: String(a.code ?? ''), folder, open: false });
-      return `Wrote ${path} (${String(a.code ?? '').split('\n').length} lines).`;
-    }
+    case 'write_project_file':
+      return fileOp(() => project.write(a.path, a.code));
+    case 'edit_project_file':
+      return fileOp(() => project.edit(a.path, Array.isArray(a.edits) ? a.edits : []));
+    case 'delete_project_file':
+      return fileOp(() => project.del(a.path));
+    case 'move_project_file':
+      return fileOp(() => project.move(a.path, a.to));
+    case 'open_project_file':
+      return fileOp(() => project.open(a.path));
   }
   return 'Unknown tool: ' + name;
 }

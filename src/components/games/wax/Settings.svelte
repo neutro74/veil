@@ -107,8 +107,8 @@
   .body {
     flex: 1;
     overflow-y: auto;
-    padding: 6px 20px 20px;
-    max-width: 620px;
+    /* A centred 620 px column; the padding keeps the scrollbar at the panel's edge. */
+    padding: 6px max(20px, calc((100% - 620px) / 2)) 20px;
   }
   h3 {
     margin: 16px 0 4px;

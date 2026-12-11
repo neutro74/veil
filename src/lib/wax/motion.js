@@ -52,3 +52,10 @@ export function unroll(node, { from = 'top', duration = 200 } = {}) {
     };
   };
 }
+
+// A side column (library, agent, inspector) coming in: a fade and a short slide from its side, transform and
+// opacity only, so nothing is laid out again per frame. Columns leave at once rather than squeezing the editor.
+export function columnIn(node, { x = 12, duration = 200, delay = 0 } = {}) {
+  if (reduced()) return calm(node, { duration });
+  return { delay, duration, easing: cubicOut, css: (t) => `opacity:${t};transform:translateX(${(1 - t) * x}px)` };
+}

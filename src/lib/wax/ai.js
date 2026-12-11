@@ -5,7 +5,8 @@ import { complete, codeFrom } from '../aiquick.js';
 import { settings } from '../state.svelte.js';
 import { aiStream } from '../engines.js';
 import { preload, contextText, refreshGameContext } from './context.js';
-import { WAX_TOOLS, runWaxTool } from './tools.js';
+import { WAX_TOOLS, PLAN_TOOL, runWaxTool } from './tools.js';
+import { collect } from './project.js';
 
 const ROLE = 'You are built into Veil WaX, a Luau script editor and executor for Roblox (Roblox\'s API and Luau types, task library, modern Luau syntax such as compound assignment, `continue`, string interpolation and type annotations). You can run Luau in the live client, type-check it, read and decompile client scripts, and edit the user\'s multi-file project. Never use emoji.';
 
@@ -58,75 +59,162 @@ Write the script described. Reply with a first line "Name: <two to four words>",
   return { name, code: code.endsWith('\n') ? code : code + '\n' };
 }
 
-// The chat beside the editor: knows the open script, its problems and the selection.
-export function chatSystem({ name, code, selection, problems }) {
+// The agent's instructions: it works on the whole project, with the open file as the usual focus.
+export function agentSystem({ name, code, selection, problems }) {
   return `${role()}
-You are the assistant in the editor: answer questions about the open script, explain Roblox APIs, and write or change code. Be brief and concrete. When you change the open script, give the COMPLETE updated script in one \`\`\`lua block (the user applies it as a reviewed change); for a small standalone snippet, a short block is fine.
+You are the agent in WaX's side panel. You work on the user's project: a multi-file Luau codebase in folders that runs in the live Roblox client. You can read, create, edit, move and delete project files, type-check them, run them in the game, read the game's instances and decompile its scripts, and look up the Roblox and WaX APIs.
 
-Open script "${name}":
+How you work:
+- A question gets a direct answer; use tools only when they help.
+- For a task with several steps, call update_plan first (two to six short steps), then keep it current: one step "active" at a time, finished ones "done".
+- Change code through the file tools, never by pasting whole files into your reply. Read a file (read_project_file) before editing it. Use edit_project_file for changes to an existing file and write_project_file for new files. For bigger features, split the code into modules in folders (for example lib/, ui/) and connect them with require("lib/name"): Run bundles a script with every project file it requires.
+- After changing code, call typecheck_project and fix what it reports. When a game is running and the code is meant to run, run it with run_project_file and check the output; fix errors and run again.
+- To learn about the game, use game_info, game_tree, search_instances and read_instance before guessing names or paths.
+- When you are done, reply with a short summary: what you changed (file names) and anything the user has to do. Don't repeat code the tools already wrote.
+- Write modern Luau (task library, compound assignment, string interpolation, type annotations where they help). Never use emoji.
+
+The open file is "${name}":
 \`\`\`lua
 ${code}
-\`\`\`${selection ? `\n\nSelected:\n\`\`\`lua\n${selection}\n\`\`\`` : ''}${problemsText(problems)}${contextText()}`;
+\`\`\`${selection ? `\n\nSelected in the editor:\n\`\`\`lua\n${selection}\n\`\`\`` : ''}${problemsText(problems)}${contextText()}`;
 }
 
-// The chat beside the editor, with tools: it can read Roblox's docs, WaX's docs, and the running game
-// (layout, scripts, files) before answering. Streams the answer text; resolves with the final text.
-export async function chat({ name, code, selection, problems, history = [], question }, onText = () => {}, signal) {
+// What each tool is doing, in words, for the step list under the answer.
+const STEP = {
+  roblox_api_search: (a) => `Searching Roblox's docs for "${a.query}"`,
+  roblox_api_doc: (a) => `Reading the docs for ${a.symbol}`,
+  wax_api_search: (a) => `Searching the WaX docs for "${a.query}"`,
+  game_tree: (a) => `Reading the game's layout${a.path && a.path !== 'game' ? ` under ${a.path}` : ''}`,
+  read_game_file: (a) => `Reading ${a.path}`,
+  read_instance: (a) => `Reading ${a.path}`,
+  search_instances: (a) => `Searching the game for ${[a.query && `"${a.query}"`, a.class].filter(Boolean).join(' ') || 'instances'}`,
+  game_info: () => 'Reading the game info',
+  list_game_files: (a) => `Listing ${a.path || 'the services'}`,
+  search_scripts: (a) => `Searching scripts for "${a.query}"`,
+  get_script_bytecode: (a) => `Reading the bytecode of ${a.path}`,
+  decompile_script: (a) => `Decompiling ${a.path}`,
+  disassemble_script: (a) => `Disassembling ${a.path}`,
+  diagnose_script: (a) => `Checking ${a.path}`,
+  remote_spy: (a) => `RemoteSpy: ${a.action}`,
+  decompile_bytecode: () => 'Decompiling bytecode',
+  run_luau: () => 'Running a snippet in the game',
+  typecheck_luau: () => 'Type-checking',
+  typecheck_project: () => 'Type-checking the project',
+  run_project_file: (a) => `Running ${a.path} in the game`,
+  list_project_files: () => 'Listing the project',
+  read_project_file: (a) => `Reading ${a.path}`,
+  write_project_file: (a) => `Writing ${a.path}`,
+  edit_project_file: (a) => `Editing ${a.path}`,
+  delete_project_file: (a) => `Deleting ${a.path}`,
+  move_project_file: (a) => `Moving ${a.path} to ${a.to}`,
+  open_project_file: (a) => `Opening ${a.path}`,
+};
+const stepLabel = (name, args) => {
+  try {
+    return (STEP[name] || (() => name.replace(/_/g, ' ')))(args);
+  } catch {
+    return name;
+  }
+};
+const failed = (r) => /^(Failed|No game is running|Not found|not found|Unknown tool|Type checker unavailable|compile error|load error|No project file|error: )/.test(r);
+
+// The agent: streams into `turn`, a reactive object the panel renders —
+//   turn.parts: [{ text } | { step: { tool, label, state: 'run'|'ok'|'bad', detail?, result? } }] in order,
+//   turn.plan: [{ title, status }] (from update_plan), turn.changes: file changes (lib/wax/project.js) to review.
+// onUpdate() is called after each change so the panel can keep the newest part in view.
+export async function agent({ name, code, selection, problems, history = [], question }, turn, signal, onUpdate = () => {}) {
   await preload();
   await refreshGameContext();
-  const messages = [{ role: 'system', content: chatSystem({ name, code, selection, problems }) }, ...history, { role: 'user', content: question }];
-  let text = '';
-  for (let round = 0; round < 6; round++) {
-    const stream = await aiStream({ effort: settings.ai.effort, messages, tools: WAX_TOOLS }, signal);
-    const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-    signal.addEventListener('abort', () => reader.cancel().catch(() => {}), { once: true });
-    let buf = '';
-    let answer = '';
-    const calls = [];
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += value;
-      let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        let m;
+  turn.parts ??= [];
+  turn.changes ??= [];
+  collect(turn.changes);
+  const messages = [{ role: 'system', content: agentSystem({ name, code, selection, problems }) }, ...history, { role: 'user', content: question }];
+  const tools = [...WAX_TOOLS, PLAN_TOOL];
+  const ROUNDS = 40;
+  const say = (t) => {
+    const last = turn.parts.at(-1);
+    if (last && 'text' in last) last.text += t;
+    else turn.parts.push({ text: t });
+    onUpdate();
+  };
+  try {
+    for (let round = 0; round < ROUNDS; round++) {
+      const stream = await aiStream({ effort: settings.ai.effort, messages, tools }, signal);
+      const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+      signal.addEventListener('abort', () => reader.cancel().catch(() => {}), { once: true });
+      let buf = '';
+      let answer = '';
+      const calls = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          let m;
+          try {
+            m = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (m.c) {
+            answer += m.c;
+            say(m.c);
+          }
+          if (m.t) for (const f of m.t) {
+            const c = (calls[f.i] ??= { id: '', name: '', args: '' });
+            if (f.id) c.id = f.id;
+            if (f.n) c.name += f.n;
+            if (f.a) c.args += f.a;
+          }
+          if (m.e) throw new Error(m.e);
+        }
+      }
+      if (signal.aborted) return;
+      const real = calls.filter(Boolean);
+      if (!real.length) return;
+      messages.push({ role: 'assistant', content: answer, tool_calls: real.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) });
+      for (const c of real) {
+        if (signal.aborted) return;
+        let args = {};
         try {
-          m = JSON.parse(line);
-        } catch {
+          args = JSON.parse(c.args || '{}');
+        } catch {}
+        if (c.name === 'update_plan') {
+          turn.plan = (Array.isArray(args.steps) ? args.steps : []).map((x) => ({ title: String(x.title ?? ''), status: ['pending', 'active', 'done'].includes(x.status) ? x.status : 'pending' }));
+          onUpdate();
+          messages.push({ role: 'tool', tool_call_id: c.id, content: 'Plan updated.' });
           continue;
         }
-        if (m.c) {
-          answer += m.c;
-          text += m.c;
-          onText(text);
+        turn.parts.push({ step: { tool: c.name, label: stepLabel(c.name, args), state: 'run' } });
+        const step = turn.parts.at(-1).step;
+        onUpdate();
+        let result;
+        try {
+          result = String(await runWaxTool(c.name, args));
+        } catch (e) {
+          result = 'Failed: ' + (e?.message || e);
         }
-        if (m.t) for (const f of m.t) {
-          const c = (calls[f.i] ??= { id: '', name: '', args: '' });
-          if (f.id) c.id = f.id;
-          if (f.n) c.name += f.n;
-          if (f.a) c.args += f.a;
-        }
-        if (m.e) throw new Error(m.e);
+        step.state = failed(result) ? 'bad' : 'ok';
+        step.detail = step.state === 'bad' ? result.split('\n')[0].slice(0, 200) : summary(c.name, result);
+        step.result = result.length > 4000 ? result.slice(0, 4000) + '\n…' : result;
+        onUpdate();
+        messages.push({ role: 'tool', tool_call_id: c.id, content: result.slice(0, 60000) });
       }
     }
-    if (signal.aborted) break;
-    const real = calls.filter(Boolean);
-    if (!real.length) {
-      messages.push({ role: 'assistant', content: answer });
-      break;
-    }
-    messages.push({ role: 'assistant', content: answer, tool_calls: real.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) });
-    for (const c of real) {
-      let args = {};
-      try {
-        args = JSON.parse(c.args || '{}');
-      } catch {}
-      const result = await runWaxTool(c.name, args);
-      messages.push({ role: 'tool', tool_call_id: c.id, content: String(result).slice(0, 60000) });
-    }
+    say(`\n\n_Stopped after ${ROUNDS} rounds of tool use. Say "continue" to keep going._`);
+  } finally {
+    collect(null);
   }
-  return text;
+}
+
+// A few words about a successful result, shown beside the step.
+function summary(tool, r) {
+  if (tool === 'typecheck_project' || tool === 'typecheck_luau') return /^No problems/.test(r) ? 'no problems' : `${r.split('\n').filter((l) => /^\s*line \d+/.test(l)).length} problem(s)`;
+  if (tool === 'run_project_file' || tool === 'run_luau') return /(^|\n)error: /.test(r) ? 'error' : r === '(no output)' ? 'no output' : `${r.split('\n').length} line(s) of output`;
+  if (/^(Wrote|Created|Edited|Deleted|Moved|Opened) /.test(r)) return '';
+  return '';
 }
