@@ -74,6 +74,20 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// A brotli copy beside a file (name + ".vbr", at least as new as the file) is sent instead when the browser
+// takes br: the Roblox engine (WebClient.wasm, 104 MB) goes as 28 MB, which on this relay's ~1 MB/s upload is
+// half a minute instead of two. Not ".br": the engine's loader asks for WebClient.wasm.br itself and wants it
+// already decoded. The browser decodes it, so the page and its caches still see the plain file.
+function brotliCopy(req, file, st) {
+  if (!/\bbr\b/.test(String(req.headers['accept-encoding'] || ''))) return null;
+  try {
+    const bst = statSync(file + '.vbr');
+    return bst.isFile() && bst.mtimeMs >= st.mtimeMs ? bst : null;
+  } catch {
+    return null;
+  }
+}
+
 function sendFile(req, res, file) {
   let st;
   try {
@@ -82,16 +96,19 @@ function sendFile(req, res, file) {
   } catch {
     return false;
   }
+  const br = brotliCopy(req, file, st);
   res.writeHead(200, {
     'content-type': MIME[extname(file)] || 'application/octet-stream',
-    'content-length': st.size,
+    'content-length': br ? br.size : st.size,
+    ...(br ? { 'content-encoding': 'br' } : {}),
+    vary: 'accept-encoding',
     'cache-control': 'no-cache',
     'access-control-allow-origin': '*',
     'access-control-expose-headers': 'content-length, content-range, accept-ranges',
     'cross-origin-resource-policy': 'cross-origin',
   });
   if (req.method === 'HEAD') res.end();
-  else createReadStream(file).pipe(res);
+  else createReadStream(br ? file + '.vbr' : file).pipe(res);
   return true;
 }
 
@@ -121,6 +138,7 @@ function robloxTestCookie(profile) {
   }
 }
 
+const MIRROR_CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*' };
 const PASS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified', 'cache-control', 'expires', 'roblox-assetformat'];
 async function mirrorRbxcdn(req, res, target) {
   const ctrl = new AbortController();
@@ -129,7 +147,8 @@ async function mirrorRbxcdn(req, res, target) {
     const headers = { 'user-agent': 'Roblox/WinInet', accept: '*/*', 'accept-encoding': 'identity' };
     if (req.headers.range) headers.range = req.headers.range;
     const up = await fetch(target, { method: req.method, headers, redirect: 'follow', signal: ctrl.signal });
-    const out = { 'x-veil-mirror': '1', 'cross-origin-resource-policy': 'same-origin' };
+    // Readable cross-origin too: a published Veil runs on the CDN, and its player reaches this mirror from there.
+    const out = { 'x-veil-mirror': '1', 'cross-origin-resource-policy': 'cross-origin', ...MIRROR_CORS };
     // fetch() unpacks a compressed body (Roblox's CDN gzips meshes even unasked), but Content-Length still
     // gives the packed size: passed on, the browser would stop reading there and hand the engine half a mesh.
     const packed = !!up.headers.get('content-encoding');
@@ -211,13 +230,17 @@ const server = http.createServer((req, res) => {
   }
 
   // Roblox's CDN for Veilblox's player (signed-in users only): the server fetches the public rbxcdn file
-  // and sends it as a plain same-origin download, so a slow device needn't run TLS in WebAssembly through
+  // and sends it as a plain HTTPS download (readable from the CDN-hosted Veil too), so a slow device needn't run TLS in WebAssembly through
   // the relay for every asset while a game loads. Only *.rbxcdn.com; no cookies or user headers go on.
   const cdn = /^\/wisp\/([^/]+)\/rbxcdn\/([a-z0-9-]+(?:\.[a-z0-9-]+)*\.rbxcdn\.com)(\/.*)$/i.exec(url.pathname);
+  if (cdn && req.method === 'OPTIONS') {
+    res.writeHead(204, { ...MIRROR_CORS, 'access-control-allow-methods': 'GET, HEAD', 'access-control-allow-headers': 'range', 'access-control-max-age': '86400' });
+    return res.end();
+  }
   if (cdn && (req.method === 'GET' || req.method === 'HEAD')) {
     const auth = resolveKey(decodeURIComponent(cdn[1]));
     if (!auth || auth.kind === 'public' || auth.kind === 'open') {
-      res.writeHead(401);
+      res.writeHead(401, MIRROR_CORS);
       return res.end();
     }
     mirrorRbxcdn(req, res, `https://${cdn[2].toLowerCase()}${cdn[3]}${url.search}`);

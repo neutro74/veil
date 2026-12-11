@@ -6379,10 +6379,10 @@ index c32f26e..7e83b36 100644
  	}
  }
 diff --git a/src/js/lib/robloxnet.js b/src/js/lib/robloxnet.js
-index c60e7ea..b6ff15d 100644
+index c60e7ea..bdadbaa 100644
 --- a/src/js/lib/robloxnet.js
 +++ b/src/js/lib/robloxnet.js
-@@ -93,6 +93,16 @@ export function buildGameFqdn(joinScript) {
+@@ -93,6 +93,20 @@ export function buildGameFqdn(joinScript) {
  	return `${token}-${hexWidth(machine, 8)}-${hexWidth(port, 4)}.${hexWidth(edge, 8)}.qdmux.roblox.com`;
  }
  
@@ -6395,11 +6395,15 @@ index c60e7ea..b6ff15d 100644
 +// full, and without this the player sat at "Waiting for an available server" indefinitely.
 +const FULL_SERVER_WAIT_MS = 15000;
 +const FULL = new Set([6, 22]);
++// A join as the web client that keeps getting "still finding a server" or "full" this long is moved to the
++// macOS identity, which Roblox can place on any server of the game (the web client only gets servers that
++// accept it). Murder Mystery 2 left web joins at "Waiting for an available server" for minutes.
++const WEB_STALL_MS = 12000;
 +
  // Classifies a game join response: "usable" (a join script with an address the engine can use, or
  // one webblox can rebuild), "pending" (Roblox is still finding a server) or "unusable".
  function judgeJoin(res) {
-@@ -129,6 +139,14 @@ const json = (status, obj, extra = []) => ({
+@@ -129,6 +143,14 @@ const json = (status, obj, extra = []) => ({
  
  const getHeader = (pairs, name) => pairs.find(([k]) => k === name)?.[1];
  
@@ -6414,7 +6418,7 @@ index c60e7ea..b6ff15d 100644
  export class RobloxNet {
  	/**
  	 * @param {object} o
-@@ -136,7 +154,8 @@ export class RobloxNet {
+@@ -136,7 +158,8 @@ export class RobloxNet {
  	 * @param {import("./cookiejar.js").CookieJar & { save?: () => void }} o.jar
  	 * @param {object} [o.engine] pinned engine info: { version, clientVersionUpload, flags: { [app]: url } }
  	 * @param {object} [o.flagOverrides] fast flags to force on top of the pinned set
@@ -6424,7 +6428,7 @@ index c60e7ea..b6ff15d 100644
  	 */
  	// timeout: how long one request may take (the player's asset downloads need the default).
  	// idleRefreshMs: after this long without traffic, reconnect to the Wisp server before the next
-@@ -150,7 +169,7 @@ export class RobloxNet {
+@@ -150,11 +173,12 @@ export class RobloxNet {
  		this.jar = jar;
  		this.engine = engine;
  		this.flagOverrides = flagOverrides;
@@ -6433,7 +6437,12 @@ index c60e7ea..b6ff15d 100644
  		this.csrf = null;
  		this.flagCache = new Map();
  		this.onGameJoin = null; // diagnostics callback for every game join response
-@@ -194,9 +213,19 @@ export class RobloxNet {
+ 		this.joinIdentity = null; // "web" or "darwin", once a join has shown which one works
++		this.webWaitSince = null; // first "no server yet" answer to a web-identity join
+ 	}
+ 
+ 	// req: { url, method, headers: [[k, v]], body: ArrayBuffer | string | null, credentials }
+@@ -194,9 +218,19 @@ export class RobloxNet {
  		}
  
  		if (!isJoin) return this.sendWithCsrf(url, method, headers, body);
@@ -6454,9 +6463,17 @@ index c60e7ea..b6ff15d 100644
  	}
  
  	// Roblox answers a POST without a valid token with 403 + a fresh x-csrf-token.
-@@ -220,17 +249,21 @@ export class RobloxNet {
- 		const modes = this.joinIdentity ? [this.joinIdentity] : engineUa && /^Roblox\/Web\b/.test(engineUa) ? ["web", "darwin"] : ["darwin"];
- 		const attempts = [];
+@@ -217,20 +251,34 @@ export class RobloxNet {
+ 	// macOS client ("Roblox/Darwin"), and the address is rebuilt from the join script when possible.
+ 	// Whichever identity produced a usable join is kept for the rest of the session.
+ 	async joinGame(url, headers, body, joinRewrite, engineUa) {
+-		const modes = this.joinIdentity ? [this.joinIdentity] : engineUa && /^Roblox\/Web\b/.test(engineUa) ? ["web", "darwin"] : ["darwin"];
+-		const attempts = [];
++		const web = !!engineUa && /^Roblox\/Web\b/.test(engineUa);
++		let modes = this.joinIdentity ? [this.joinIdentity] : web ? ["web", "darwin"] : ["darwin"];
++		const stalled = web && modes[0] === "web" && this.webWaitSince && Date.now() - this.webWaitSince >= WEB_STALL_MS;
++		if (stalled) modes = ["darwin", "web"];
++		const attempts = stalled ? [`web: no server after ${Math.round((Date.now() - this.webWaitSince) / 1000)} s, asking as the macOS client`] : [];
  		let res = null;
 +		let verdict = null;
  		for (const [i, mode] of modes.entries()) {
@@ -6466,6 +6483,13 @@ index c60e7ea..b6ff15d 100644
  			attempts.push(`${mode}: HTTP ${res.status}${verdict.status !== null ? `, status ${verdict.status}` : ""}${verdict.message ? ` "${verdict.message}"` : ""}${verdict.status === 2 ? `, gameFqdn ${verdict.hasFqdn ? "sent" : "not sent"}` : ""}`);
  			if (verdict.kind === "usable") {
  				this.joinIdentity = mode;
++				this.webWaitSince = null;
++				break;
++			}
++			const waiting = verdict.kind === "pending" || (res.status === 200 && FULL.has(verdict.status));
++			if (waiting && mode === "web") this.webWaitSince ??= Date.now();
++			if (stalled && mode === "darwin" && waiting) {
++				this.joinIdentity = "darwin"; // keep polling as the macOS client
  				break;
  			}
  			if (verdict.kind === "pending") break; // the engine polls again; try the same way next time
@@ -6477,7 +6501,7 @@ index c60e7ea..b6ff15d 100644
  		if (!res.body) {
  			this.onGameJoin?.({ path: url.pathname, httpStatus: res.status, note: "empty response", attempts });
  			return res;
-@@ -267,8 +300,16 @@ export class RobloxNet {
+@@ -267,8 +315,16 @@ export class RobloxNet {
  		try {
  			const payload = JSON.parse(typeof body === "string" ? body : dec.decode(body));
  			if (payload.placeId !== undefined && String(payload.placeId) !== this.join.placeId) return { body, joinRewrite: false };
@@ -10991,11 +11015,15 @@ index 0000000..1031e87
 +	);
 +}
 diff --git a/src/player/boot.js b/src/player/boot.js
-index 09123e8..305f251 100644
+index 09123e8..9dab12e 100644
 --- a/src/player/boot.js
 +++ b/src/player/boot.js
-@@ -6,6 +6,7 @@ import { authenticatedUser, followUser } from "../js/lib/roblox-api.js";
- import { devRootCerts, loadSettings } from "../js/lib/settings.js";
+@@ -3,9 +3,10 @@
+ // network worker, resolves what to join, then hands over to the engine's WasmPlayer.js.
+ 
+ import { authenticatedUser, followUser } from "../js/lib/roblox-api.js";
+-import { devRootCerts, loadSettings } from "../js/lib/settings.js";
++import { devRootCerts, loadSettings, VEIL_RELAY_HOSTS } from "../js/lib/settings.js";
  import { installWebTransportDiag } from "../js/lib/wt-diag.js";
  import { installWebTransportShim } from "../js/lib/wt-shim.js";
 +import { carried, decideCarry } from "../js/lib/veil-socket.js";
@@ -11232,7 +11260,7 @@ index 09123e8..305f251 100644
  function checkRequirements() {
  	if (typeof WebAssembly !== "object" || typeof SharedArrayBuffer !== "function") {
  		throw Object.assign(new Error("This browser lacks WebAssembly threads."), { title: "Browser not supported" });
-@@ -295,23 +423,88 @@ function checkRequirements() {
+@@ -295,23 +423,90 @@ function checkRequirements() {
  	}
  }
  
@@ -11253,8 +11281,10 @@ index 09123e8..305f251 100644
 +	return String((dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "WebGL 2");
 +}
 +
-+// The pinned flags prefer WebGPU, but the engine needs a hardware adapter with BC or ETC2 texture
-+// compression there. Returns flag overrides ({} keeps the pinned choice) and what was picked.
++// WebGPU when there is a hardware adapter with BC or ETC2 texture compression, else WebGL. The choice is always
++// sent as a flag: the a18 engine's pinned flags say FFlagWasmPreferWebGPU=False, so leaving Auto to them put every
++// device on WebGL (from pa25), and when those flags were missing (pa30) Roblox's live flags decided instead.
++// WebGPU costs the CPU less per draw, and these Chromebooks are CPU-bound (25-30 fps on WebGPU, 2026-12-08).
  async function rendererOverrides(pref) {
  	const webgl = { FFlagWasmPreferWebGPU: "False" };
 -	const hasWebGL2 = !!document.createElement("canvas").getContext("webgl2");
@@ -11277,7 +11307,7 @@ index 09123e8..305f251 100644
 +	const gpuName = adapter ? [info.vendor, info.architecture, info.description].filter(Boolean).join(" / ") || "adapter" : "none";
 +	const pick = (flags, renderer, note = "") => ({ flags, renderer, note, gpu: gpuName, webgl: gl || "none", software: renderer === "webgl" ? glSoftware : false });
 +	if (pref === "webgl" && gl) return pick(webgl, "webgl");
-+	if (usable && (pref === "webgpu" || pref === "auto")) return pick(pref === "webgpu" ? { FFlagWasmPreferWebGPU: "True" } : {}, "webgpu");
++	if (usable && (pref === "webgpu" || pref === "auto")) return pick({ FFlagWasmPreferWebGPU: "True" }, "webgpu");
 +	if (!gl) {
 +		if (adapter) return pick({ FFlagWasmPreferWebGPU: "True" }, "webgpu", "WebGL 2 is unavailable");
  		throw Object.assign(new Error("Neither usable WebGPU nor WebGL 2 is available in this browser."), { title: "Graphics not supported" });
@@ -11331,16 +11361,19 @@ index 09123e8..305f251 100644
  }
  
  function startNetWorker(options) {
-@@ -330,7 +523,16 @@ function startNetWorker(options) {
+@@ -330,7 +525,19 @@ function startNetWorker(options) {
  		worker.postMessage({ type: "port" }, [ch.port1]);
  		return ch.port2;
  	};
 -	const giveBridge = () => navigator.serviceWorker.controller?.postMessage({ type: "webblox:bridge" }, [portFor()]);
-+	// Veil's server mirrors rbxcdn for signed-in users (/wisp/<key>/rbxcdn/<host>/<path>).
++	// Veil's server mirrors rbxcdn for signed-in users (/wisp/<key>/rbxcdn/<host>/<path>). A published Veil runs on
++	// the CDN with its relay elsewhere, so Veil's relay hosts count as well as this origin: without the mirror every
++	// game asset went through Wisp and TLS in WebAssembly, the slowest path on a Chromebook.
 +	const mirror = (() => {
 +		try {
 +			const u = new URL("rbxcdn/", options.wispUrl.replace(/^ws/, "http"));
-+			return u.origin === location.origin && /^\/wisp\/[^/]+\/rbxcdn\/$/.test(u.pathname) ? u.href : null;
++			const ours = u.origin === location.origin || (u.protocol === "https:" && VEIL_RELAY_HOSTS.has(u.host));
++			return ours && /^\/wisp\/[^/]+\/rbxcdn\/$/.test(u.pathname) ? u.href : null;
 +		} catch {
 +			return null;
 +		}
@@ -11349,7 +11382,7 @@ index 09123e8..305f251 100644
  	navigator.serviceWorker.addEventListener("message", (e) => {
  		if (e.data?.type === "webblox:need-bridge") giveBridge();
  	});
-@@ -366,7 +568,7 @@ function startNetWorker(options) {
+@@ -366,7 +573,7 @@ function startNetWorker(options) {
  
  function wispProblem(err, wispUrl) {
  	return Object.assign(
@@ -11358,7 +11391,7 @@ index 09123e8..305f251 100644
  		{ title: "Connection failed" },
  	);
  }
-@@ -401,6 +603,7 @@ function startTunnelWorker(options) {
+@@ -401,6 +608,7 @@ function startTunnelWorker(options) {
  }
  
  async function main() {
@@ -11366,7 +11399,7 @@ index 09123e8..305f251 100644
  	installWebTransportShim(window, { client: () => pageClientId });
  	installExitHooks();
  	installDiagnostics();
-@@ -409,6 +612,9 @@ async function main() {
+@@ -409,6 +617,9 @@ async function main() {
  	let placeId = params.get("placeId");
  	let gameId = params.get("gameId");
  	const followUserId = params.get("followUserId");
@@ -11376,7 +11409,7 @@ index 09123e8..305f251 100644
  	if (!placeId && !followUserId) {
  		location.replace(APP_BASE.href);
  		return;
-@@ -416,31 +622,137 @@ async function main() {
+@@ -416,31 +627,140 @@ async function main() {
  
  	if (!(await ensureIsolated())) return;
  	checkRequirements();
@@ -11452,10 +11485,13 @@ index 09123e8..305f251 100644
 +	// already start from the optimized code those passes stored.
 +	const recacheKey = `webblox:recache:${engine.clientVersionUpload || engineBase}`;
 +	const recacheRuns = Number(localStorage.getItem(recacheKey)) || 0;
-+	if (params.get("recache") === "1" || (params.get("recache") !== "0" && recacheRuns < 3)) {
++	// A 2-core Chromebook spends over a minute of both cores on each pass (measured: 77 s), which the game feels as
++	// a freeze: there it is one pass, late, on the first two launches only.
++	const slow = (navigator.hardwareConcurrency || 4) <= 2;
++	if (params.get("recache") === "1" || (params.get("recache") !== "0" && recacheRuns < (slow ? 2 : 3))) {
 +		localStorage.setItem(recacheKey, String(recacheRuns + 1));
 +		const wasmUrl = `${engineBase}/WebClient.wasm`;
-+		for (const at of [120000, 300000]) {
++		for (const at of slow ? [300000] : [120000, 300000]) {
 +			setTimeout(async () => {
 +				const t0 = performance.now();
 +				try {
@@ -11516,7 +11552,7 @@ index 09123e8..305f251 100644
  		client: pageClientId,
  		origin: location.origin,
  	});
-@@ -448,10 +760,11 @@ async function main() {
+@@ -448,10 +768,11 @@ async function main() {
  	setStatus("Connecting…");
  	const net = startNetWorker({
  		wispUrl: settings.wispUrl,
@@ -11529,7 +11565,7 @@ index 09123e8..305f251 100644
  	});
  	await net.ready;
  
-@@ -471,7 +784,7 @@ async function main() {
+@@ -471,7 +792,7 @@ async function main() {
  		back.searchParams.set("return", location.href);
  		await prompt(
  			"You're not signed in. Roblox needs an account to join games (without one, joining fails with error 524).",
@@ -11538,13 +11574,16 @@ index 09123e8..305f251 100644
  			{ label: "Try anyway" },
  		);
  	}
-@@ -492,6 +805,10 @@ async function main() {
+@@ -492,6 +813,13 @@ async function main() {
  	url.search = "";
  	url.searchParams.set("placeId", placeId);
  	if (gameId) url.searchParams.set("gameId", gameId);
 +	else if (accessCode) url.searchParams.set("accessCode", accessCode);
 +	else if (linkCode) url.searchParams.set("linkCode", linkCode);
 +	if (renderScale !== 1) url.searchParams.set("renderScale", String(renderScale));
++	// The a18 loader picks its renderer from this parameter alone (without it, WebGL whatever the flags say), and
++	// index.html's fallback to WebGL looks for renderer=webgpu.
++	url.searchParams.set("renderer", gfx.renderer);
 +	for (const k of ["perf", "veil"]) if (params.has(k)) url.searchParams.set(k, params.get(k));
  	history.replaceState(null, "", url);
  
@@ -11717,7 +11756,7 @@ index ab939b6..f58ba99 100644
  .btn.ghost {
  	margin-top: 10px;
 diff --git a/src/player/sw.js b/src/player/sw.js
-index 154fed5..a1d92e3 100644
+index 154fed5..14543f5 100644
 --- a/src/player/sw.js
 +++ b/src/player/sw.js
 @@ -26,6 +26,48 @@ const ORIGIN = self.location.origin;
@@ -11789,7 +11828,7 @@ index 154fed5..a1d92e3 100644
  		} catch {
  			return Response.error();
  		}
-@@ -104,7 +150,35 @@ async function sameOrigin(event, url) {
+@@ -104,7 +150,38 @@ async function sameOrigin(event, url) {
  		if (cfg.wasmSize) extra["Content-Length"] = String(cfg.wasmSize);
  	}
  	try {
@@ -11802,10 +11841,13 @@ index 154fed5..a1d92e3 100644
 +			// Roblox's loader pipes the engine's code through a progress stream before compiling it, which
 +			// leaves Chrome nothing to attach compiled code to. Once the code is cached, compile it from its URL
 +			// (served untouched from the cache; see engineWasm) so a launch reuses the last one's machine code.
++			// Matched by shape, not by exact text: each engine build minifies the names differently (a18 calls
++			// the stream "b"), and an exact match silently turned caching off, so every launch compiled and
++			// optimized the whole engine again (minutes of stutter on a 2-core Chromebook).
 +			const text = await res.text();
-+			const call = "return await WebAssembly.compileStreaming(h)";
-+			if (!text.includes(call)) console.warn("[webblox] WasmPlayer.js changed; compiled-code caching is off");
-+			res = new Response(text.replace(call, "return await (self.__webbloxCompile ? self.__webbloxCompile(t, h) : WebAssembly.compileStreaming(h))"), {
++			const fixed = hookCompile(text);
++			if (!fixed) console.warn("[webblox] WasmPlayer.js changed; compiled-code caching is off");
++			res = new Response(fixed || text, {
 +				status: 200,
 +				headers: { "Content-Type": "text/javascript; charset=utf-8" },
 +			});
@@ -11815,9 +11857,9 @@ index 154fed5..a1d92e3 100644
 +			// main thread spins ~1000 times a second whether or not there is a frame to make; on a 2-core
 +			// Chromebook that is a whole core taken from the engine's own threads. boot.js sets the interval.
 +			const text = await res.text();
-+			const loop = "var r=1,n=0;e.port1.onmessage=";
-+			if (!text.includes(loop)) console.warn("[webblox] WebClient.js changed; main loop pacing is off");
-+			res = new Response(text.replace(loop, "var r=self.__webbloxLoopMs||1,n=0;e.port1.onmessage="), {
++			const loop = /var (\w+)=1,(\w+)=0;(\w+)\.port1\.onmessage=/;
++			if (!loop.test(text)) console.warn("[webblox] WebClient.js changed; main loop pacing is off");
++			res = new Response(text.replace(loop, "var $1=self.__webbloxLoopMs||1,$2=0;$3.port1.onmessage="), {
 +				status: 200,
 +				headers: { "Content-Type": "text/javascript; charset=utf-8" },
 +			});
@@ -11825,7 +11867,7 @@ index 154fed5..a1d92e3 100644
  		if (rel === "WebClient.js" && req.destination === "worker" && res.ok) {
  			res = new Response(workerPrelude(event.clientId) + (await res.text()), {
  				status: 200,
-@@ -120,9 +194,9 @@ async function sameOrigin(event, url) {
+@@ -120,9 +197,9 @@ async function sameOrigin(event, url) {
  
  // Engine files never change within a version, so they are cached by version, which also
  // keeps the ~100 MB WebClient.wasm out of the HTTP cache's size limits.
@@ -11837,7 +11879,7 @@ index 154fed5..a1d92e3 100644
  	if (hit) return hit;
  	let res;
  	if (cfg.mode === "cdn" && !rel.startsWith("flags/")) {
-@@ -133,9 +207,9 @@ async function engineFile(event, cfg, rel, href) {
+@@ -133,9 +210,9 @@ async function engineFile(event, cfg, rel, href) {
  			headers: { "Content-Type": "application/wasm" },
  		});
  	} else {
@@ -11849,10 +11891,26 @@ index 154fed5..a1d92e3 100644
  		const copy = new Response(res.clone().body, {
  			status: 200,
  			headers: { "Content-Type": res.headers.get("Content-Type") || "application/octet-stream" },
-@@ -145,9 +219,23 @@ async function engineFile(event, cfg, rel, href) {
+@@ -145,9 +222,39 @@ async function engineFile(event, cfg, rel, href) {
  	return res;
  }
  
++// WasmPlayer.js: `let{url:U,…}=await fetchEngine(…); … return await WebAssembly.compileStreaming(S)`, with U the
++// engine's URL and S the progress stream. Older loaders kept the URL in "t" and the stream in "h".
++function hookCompile(text) {
++	const re = /return await WebAssembly\.compileStreaming\((\w+)\)/g;
++	let out = null;
++	for (const m of text.matchAll(re)) {
++		const before = text.slice(Math.max(0, m.index - 2000), m.index);
++		const url = [...before.matchAll(/let\{url:(\w+)[,}]/g)].pop()?.[1] || (m[1] === "h" ? "t" : null);
++		if (!url) continue;
++		const call = `return await (self.__webbloxCompile ? self.__webbloxCompile(${url}, ${m[1]}) : WebAssembly.compileStreaming(${m[1]}))`;
++		out = (out ?? text).replace(m[0], call);
++		break;
++	}
++	return out;
++}
++
 +const WASM_STORED = "x-webblox-stored";
 +async function engineWasm(event, cfg, href, extra) {
 +	const cache = await caches.open(ENGINE_CACHE_PREFIX + cfg.clientVersionUpload);
@@ -11874,7 +11932,7 @@ index 154fed5..a1d92e3 100644
  	let index = 0;
  	let reader = null;
  	return new ReadableStream({
-@@ -238,6 +326,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
+@@ -238,6 +345,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
  	return new Response(nullBody ? null : body, { status: code, statusText: statusText || "", headers: out });
  }
  
@@ -11902,7 +11960,7 @@ index 154fed5..a1d92e3 100644
  // rbxcdn content is public; when the browser can reach it directly with CORS, that is
  // cheaper than tunnelling it. Hosts that fail are sent through Wisp for a while.
  const directFailed = new Map();
-@@ -262,6 +371,8 @@ async function proxied(event, url) {
+@@ -262,6 +390,8 @@ async function proxied(event, url) {
  	const req = event.request;
  	try {
  		if (isRbxCdnHost(url.hostname) && (req.method === "GET" || req.method === "HEAD")) {
@@ -11911,13 +11969,14 @@ index 154fed5..a1d92e3 100644
  			const direct = await tryDirect(req, url);
  			if (direct) return direct;
  		}
-@@ -288,7 +399,10 @@ let nextId = 1;
+@@ -288,7 +418,11 @@ let nextId = 1;
  
  self.addEventListener("message", (event) => {
  	const data = event.data;
 -	if (data?.type === "webblox:bridge" && event.ports[0]) attachBridge(event.source?.id || `anon-${nextId++}`, event.ports[0]);
 +	if (data?.type === "webblox:bridge" && event.ports[0]) {
-+		if (typeof data.mirror === "string" && data.mirror.startsWith(self.location.origin)) mirror = data.mirror;
++		// Only this origin's pages can message this worker; the mirror is this origin or Veil's relay (boot.js).
++		if (typeof data.mirror === "string" && (data.mirror.startsWith(self.location.origin) || /^https:\/\/[^/]+\/wisp\/[^/]+\/rbxcdn\/$/.test(data.mirror))) mirror = data.mirror;
 +		attachBridge(event.source?.id || `anon-${nextId++}`, event.ports[0]);
 +	}
  	// The page's id, which its engine threads also get (from the fetch of their script), so the

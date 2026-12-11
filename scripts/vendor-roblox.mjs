@@ -6,7 +6,7 @@
 // Roblox pins the engine version itself (engine/pin.json). webblox only provides the host page,
 // the COI service worker, the Wisp networking and the launcher.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,6 +39,25 @@ function postBuild() {
     }
     const eng = join(overrides, 'engine');
     if (existsSync(eng)) cpSync(eng, join(TARGET, 'player', 'engine'), { recursive: true, force: true });
+    // The engine runs on the flags pinned for its engine.json version. Without them it falls back to Roblox's
+    // live flags (pa30 shipped that way: the version was bumped and its flags folder never made). Carry the
+    // newest pinned set forward to a version that has none.
+    try {
+      const { clientVersionUpload: ver } = JSON.parse(readFileSync(join(overrides, 'engine.json'), 'utf8'));
+      const want = join(TARGET, 'player', 'engine', ver, 'flags', 'WebClientApp.json');
+      if (ver && !existsSync(want) && existsSync(eng)) {
+        const have = readdirSync(eng)
+          .map((d) => join(eng, d, 'flags', 'WebClientApp.json'))
+          .filter((p) => existsSync(p))
+          .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+        if (!have) throw new Error('no pinned flags to carry forward');
+        mkdirSync(dirname(want), { recursive: true });
+        copyFileSync(have, want);
+        console.warn(`roblox: ${ver} had no pinned flags; copied ${have.split('/').slice(-3, -2)[0]}'s`);
+      }
+    } catch (err) {
+      console.warn('roblox: pinned flags check failed:', err.message);
+    }
   }
   const perf = join(ROOT, 'scripts', 'roblox-perf.js');
   if (existsSync(perf) && existsSync(join(TARGET, 'player'))) {

@@ -10,6 +10,25 @@ import { collect } from './project.js';
 
 const ROLE = 'You are built into Veil WaX, a Luau script editor and executor for Roblox (Roblox\'s API and Luau types, task library, modern Luau syntax such as compound assignment, `continue`, string interpolation and type annotations). You can run Luau in the live client, type-check it, read and decompile client scripts, and edit the user\'s multi-file project. Never use emoji.';
 
+// What working executor code and good-looking Roblox UI need. Without it the model reached for server APIs,
+// parented UI where it never showed, and drew every window as default black frames with blue text.
+const CRAFT = `
+Code that works in WaX:
+- Scripts run on this player's client, like a LocalScript with executor extras. Server-only APIs (DataStoreService, ServerStorage, ServerScriptService contents, MessagingService, HttpService:RequestAsync) do not work; what you change locally is seen only by this player unless it goes through the game's own remotes.
+- Put UI in gethui() (a ScreenGui under CoreGui): build your own Frame inside it, or a ScreenGui (ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Sibling) parented to gethui().Parent. Give the root a unique Name and destroy any existing one with that name first, so running the script again replaces it instead of stacking copies.
+- Wait for what you use: Players.LocalPlayer, player.Character or player.CharacterAdded:Wait(), :WaitForChild(name, 10). Guard game-specific paths and remote calls with checks or pcall; games differ.
+- Keep connections in a table and disconnect them when the UI is closed or the script re-runs (store them on getgenv()).
+- Don't invent APIs. When unsure of a Roblox or WaX function, look it up (roblox_api_search, roblox_api_doc, wax_api_search). getcustomasset is unavailable; images must be rbxassetid:// ids.
+
+UI that looks designed, not default:
+- Pick a palette for the request and keep it in one Theme table at the top: background, surface, raised surface, stroke, primary text, secondary text, one accent (plus accent hover). Not every UI is black with blue text: choose an accent that suits the purpose (e.g. violet, emerald, amber, coral, cyan), use it sparingly (primary button, active tab, toggle on, focus), and keep surfaces neutral. A good dark base: background 16,16,20; surface 24,24,30; raised 34,34,42; stroke 255,255,255 at Transparency 0.9; text 236,236,241; secondary 150,150,162. Light themes when asked.
+- Every element: BorderSizePixel = 0, BackgroundColor3 set from the theme, AutoButtonColor = false on buttons (style hover and press yourself). Round with UICorner (6-12 px, the window 12-14), outline panels with UIStroke (1 px, ApplyStrokeMode Border), pad with UIPadding (10-16 px).
+- Lay out with UIListLayout / UIGridLayout (Padding 6-10, SortOrder LayoutOrder) and AutomaticSize for text-sized items rather than hand-placed offsets; one spacing scale (4, 8, 12, 16, 24). Size the window with a UISizeConstraint so it fits a 1366x768 screen; center it with AnchorPoint 0.5, 0.5.
+- Type: Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Medium) (also Montserrat, Nunito, Roboto, RobotoMono for code); title 18-20 SemiBold, body 14, captions 12 in the secondary color; left-align lists; TextTruncate AtEnd where text can overflow. No all-caps walls.
+- Motion with TweenService: TweenInfo.new(0.16-0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) for hover, press and open/close (fade plus a slight size or position move). Toggles are pill switches whose knob slides; sliders drag with UserInputService (InputBegan/InputChanged/InputEnded); a title bar drags the window; include close and minimize, and a keybind to show/hide.
+- Structure bigger UIs: a sidebar or tab row, sections with small secondary-color headings, consistent component builders (makeButton, makeToggle, makeSlider) instead of repeated inline code.
+- After building UI with a game running, run it and read it back (read_instance / search_instances under gethui()) to confirm it exists, is visible and sized; fix what is off.`;
+
 // Veil's AI settings (Settings > Assistant): the same effort and persona as the main assistant.
 const persona = () => {
   const p = settings.ai.persona ?? {};
@@ -17,7 +36,7 @@ const persona = () => {
     .filter(Boolean)
     .join(' ');
 };
-const role = () => ROLE + (persona() ? ' ' + persona() : '');
+const role = () => ROLE + CRAFT + (persona() ? '\n' + persona() : '');
 
 const problemsText = (problems = []) =>
   problems.length ? '\n\nThe type checker reports:\n' + problems.slice(0, 30).map((p) => `- line ${p.line}: ${p.message}`).join('\n') : '';
@@ -41,7 +60,8 @@ Rewrite code as asked. Reply with ONLY the replacement code in one \`\`\`lua blo
 // What probably comes next at the cursor, as text to insert (may be empty).
 export async function suggest({ before, after }, signal) {
   await preload();
-  const system = `${role()}
+  // Inline completion stays small and fast: the role without the long craft notes.
+  const system = `${ROLE}
 You complete code at the cursor, like an editor's inline suggestion. Reply with ONLY the text to insert at <CURSOR> (at most about 8 lines), in one \`\`\`lua block. If nothing useful fits, reply with an empty block.${contextText()}`;
   const answer = await complete({ system, effort: 'low', messages: [{ role: 'user', content: `\`\`\`lua\n${before.slice(-3000)}<CURSOR>${after.slice(0, 1200)}\n\`\`\`` }] }, () => {}, signal);
   const m = /```[\w+-]*\n?([\s\S]*?)```/.exec(answer);
