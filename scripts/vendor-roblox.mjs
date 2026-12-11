@@ -6,7 +6,7 @@
 // Roblox pins the engine version itself (engine/pin.json). webblox only provides the host page,
 // the COI service worker, the Wisp networking and the launcher.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,18 @@ const patchFile = join(ROOT, 'scripts', 'roblox', 'veil.patch');
 // build, not from the engine: write them on every run, including an "up to date" one.
 const WISP = (process.env.VITE_WISP || '').trim();
 function postBuild() {
+  // Veil's player integration (WaX host channel, relay-aware SW, engine metadata and flags) is
+  // tracked under scripts/roblox/player and copied over the freshly built webblox tree. The
+  // upstream build regenerates player/, so without this a --force rebuild would drop the channel.
+  const overrides = join(ROOT, 'scripts', 'roblox', 'player');
+  if (existsSync(join(TARGET, 'player')) && existsSync(overrides)) {
+    for (const f of ['index.html', 'sw.js', 'engine.json']) {
+      const src = join(overrides, f);
+      if (existsSync(src)) copyFileSync(src, join(TARGET, 'player', f));
+    }
+    const eng = join(overrides, 'engine');
+    if (existsSync(eng)) cpSync(eng, join(TARGET, 'player', 'engine'), { recursive: true, force: true });
+  }
   const perf = join(ROOT, 'scripts', 'roblox-perf.js');
   if (existsSync(perf) && existsSync(join(TARGET, 'player'))) {
     copyFileSync(perf, join(TARGET, 'player', 'perf.js'));
