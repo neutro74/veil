@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<script>globalThis.__VEIL_WISP__="wss://homelab.tail40e4e3.ts.net/wisp/";</script>
-										<meta charset="utf-8" />
+												<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="dark" />
 		<title>Veilblox</title>
@@ -92,8 +92,38 @@
     clearTimeout(focusTimer);
     focusTimer = setTimeout(blurInput, 1400);
   }
+  // Shared-memory ring (same SharedArrayBuffer as the log ring). The engine-side bootstrap
+  // pops records with the native in the spare pack slot, so no focus and no TextBox.
+  // 0x60810000: write offset, 0x60810004: read offset (engine), 0x60810008: 64 MiB data.
+  var WAX_RING = 0x60810000, WAX_RING_SIZE = 0x04000000, WAX_DATA = WAX_RING + 8;
+  function waxWrite(M, bytes) {
+    var u = M.HEAPU32, b = M.HEAPU8;
+    if (!u || !b || typeof Atomics === 'undefined') return false;
+    var len = bytes.length;
+    if (!len || len > 0x01000000) return false;
+    var need = 4 + ((len + 3) & ~3);
+    var w = Atomics.load(u, WAX_RING >> 2);
+    var r = Atomics.load(u, (WAX_RING + 4) >> 2);
+    var used = (w >= r) ? (w - r) : (WAX_RING_SIZE - (r - w));
+    if (used + need + 8 > WAX_RING_SIZE) return false;
+    var off = w;
+    if (off + need > WAX_RING_SIZE) {
+      if (off + 4 <= WAX_RING_SIZE) Atomics.store(u, (WAX_DATA + off) >> 2, -1);
+      off = 0;
+    }
+    Atomics.store(u, (WAX_DATA + off) >> 2, len);
+    b.set(bytes, WAX_DATA + off + 4);
+    Atomics.store(u, WAX_RING >> 2, off + need);
+    return true;
+  }
   function pushText(text) {
-    var M = mod(); if (!M || !M.cwrap) return false;
+    var M = mod(); if (!M) return false;
+    try {
+      var bytes = new TextEncoder().encode(text);
+      if (waxWrite(M, bytes)) return true;
+    } catch (e) {}
+    // Older engine: the focused TextBox channel.
+    if (!M.cwrap) return false;
     try {
       holdInput();
       var enc = new TextEncoder().encode(text);
@@ -120,7 +150,11 @@
     pushText(outText);
     if (--outLeft <= 0) { outText = ''; outPause = 5; } // 5 ticks (~300 ms) lets the poll clear the box
   }
-  function queue(text) { outQ.push(text); if (!outTimer) outTimer = setInterval(pump, 60); }
+  function queue(text) {
+    // The ring keeps records until the engine pops them, so no retransmission is needed.
+    if (pushText(text)) return;
+    outQ.push(text); if (!outTimer) outTimer = setInterval(pump, 60);
+  }
 
   function toHex(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0'); return s; }
   function fromHex(h) { var a = new Uint8Array(h.length >> 1); for (var i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
