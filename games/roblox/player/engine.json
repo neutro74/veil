@@ -1,7 +1,7 @@
 {
 	"binaryType": "WebClientApp",
 	"version": "0.750.11.7502041",
-	"clientVersionUpload": "version-a18da18acb61485c-RobloxWebClient-pa26",
+	"clientVersionUpload": "version-a18da18acb61485c-RobloxWebClient-pa27",
 	"mode": "cdn",
 	"cdnBase": "https://homelab.tail40e4e3.ts.net:8443/engine/a18wax/",
 	"wasmSize": 103930836,
