@@ -33,7 +33,7 @@ function postBuild() {
   // upstream build regenerates player/, so without this a --force rebuild would drop the channel.
   const overrides = join(ROOT, 'scripts', 'roblox', 'player');
   if (existsSync(join(TARGET, 'player')) && existsSync(overrides)) {
-    for (const f of ['index.html', 'sw.js', 'engine.json']) {
+    for (const f of ['index.html', 'sw.js', 'boot.js', 'engine.json']) {
       const src = join(overrides, f);
       if (existsSync(src)) copyFileSync(src, join(TARGET, 'player', f));
     }

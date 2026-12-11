@@ -490,6 +490,10 @@
 
   function onmessage(e) {
     // The isolated game frame relays its log-ring lines here (it cannot share `Module` with us).
+    if (e.data?.__wax === 'wax-key' && gameFrame() && e.source === gameFrame().contentWindow) {
+      toggleWax();
+      return;
+    }
     if (e.data?.__wax === 'lines' && gameFrame() && e.source === gameFrame().contentWindow) {
       for (const line of e.data.lines || []) { try { processRingLine(line); } catch {} }
       return;

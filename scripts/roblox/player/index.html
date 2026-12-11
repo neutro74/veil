@@ -268,8 +268,18 @@
     } catch (e) {}
   }
   setInterval(flush, 25);
-  addEventListener('pointerdown', function () { blurInput(); try { var c = document.getElementById('canvas'); if (c) c.focus(); } catch (e) {} }, true);
 
+  // The game frame is isolated, so the parent cannot see its keyboard. Forward the WaX shortcut
+  // (validated against wax:prefs) so it opens while the game has focus, then let the parent toggle.
+  addEventListener('keydown', function (e) {
+    try {
+      var p = (JSON.parse(localStorage.getItem('shroud:wax') || '{}').key) || { ctrl: true, shift: true, alt: false, code: 'KeyX' };
+      if (e.code === p.code && !!e.ctrlKey === !!p.ctrl && !!e.shiftKey === !!p.shift && !!e.altKey === !!p.alt && !e.metaKey) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        try { window.parent.postMessage({ __wax: 'wax-key' }, '*'); } catch (e2) {}
+      }
+    } catch (e3) {}
+  }, true);
   addEventListener('message', function (e) {
     var d = e.data; if (!d) return;
     if (d.__wax === 'wax') { announceWax(); return; }
