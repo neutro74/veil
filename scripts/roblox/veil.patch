@@ -8623,7 +8623,7 @@ index 0000000..4f43010
 +			h("h3", "Veil WaX"),
 +			h(
 +				"label.toggle",
-+				h("span", h("b", "Enable Veil WaX ", h("span.beta", "Beta")), h("span.field-hint", "A script editor with the assistant, opened over a game with Ctrl+Shift+X. Scripts don't run in games.")),
++				h("span", h("b", "Enable Veil WaX ", h("span.beta", "Beta")), h("span.field-hint", "A script editor and in-game executor, opened over a game with Ctrl+Shift+X. Scripts run in the game. Run a script before clicking into the game, then play normally.")),
 +				wax,
 +			),
 +		),
