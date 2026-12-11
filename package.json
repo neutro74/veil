@@ -4,8 +4,8 @@
   "description": "Veil: a private browser and desktop that lives in a tab",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
-    "build": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && node scripts/wax/executor-defs.mjs && vite build",
-    "watch": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && node scripts/wax/executor-defs.mjs && vite build --watch",
+    "build": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && node scripts/wax/executor-defs.mjs && node scripts/wax/veilmenu.mjs && vite build",
+    "watch": "node scripts/vendor.mjs && node scripts/vendor-games.mjs && node scripts/vendor-roblox.mjs && node scripts/wax/build-luau.mjs && node scripts/wax/executor-defs.mjs && node scripts/wax/veilmenu.mjs && vite build --watch",
     "start": "node --max-http-header-size=81920 server/index.mjs",
     "check:engines": "node tools/browse.mjs tests/engines.mjs",
     "cloak-assets": "node tools/cloak-assets.mjs",

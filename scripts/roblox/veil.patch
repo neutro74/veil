@@ -11756,7 +11756,7 @@ index ab939b6..f58ba99 100644
  .btn.ghost {
  	margin-top: 10px;
 diff --git a/src/player/sw.js b/src/player/sw.js
-index 154fed5..14543f5 100644
+index 154fed5..6d1f4a7 100644
 --- a/src/player/sw.js
 +++ b/src/player/sw.js
 @@ -26,6 +26,48 @@ const ORIGIN = self.location.origin;
@@ -11808,7 +11808,61 @@ index 154fed5..14543f5 100644
  self.addEventListener("install", () => self.skipWaiting());
  self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
  
-@@ -77,6 +119,10 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
+@@ -35,7 +77,7 @@ function engineConfig() {
+ 		engineConfigPromise = fetch(new URL("engine.json", SCOPE), { cache: "no-cache" })
+ 			.then((r) => (r.ok ? r.json() : null))
+ 			.then((cfg) => {
+-				if (cfg) pruneEngineCaches(cfg.clientVersionUpload);
++				if (cfg) adopted = pruneEngineCaches(cfg).catch(() => {});
+ 				return cfg;
+ 			})
+ 			.catch(() => null);
+@@ -46,9 +88,42 @@ function engineConfig() {
+ 	return engineConfigPromise;
+ }
+ 
+-async function pruneEngineCaches(keep) {
++// Old versions' caches go, but the engine's WebAssembly (~100 MB) often hasn't changed when engine.json's version
++// did (a new file index, new flags): when engine.json's wasmVersion says it's the same build, the cached copy moves
++// to the new version's cache instead of being downloaded again. engineWasm waits for this.
++let adopted = Promise.resolve();
++const WASM_ID = "x-webblox-wasm";
++// Entries stored before wasmVersion existed: every a18 build served so far is the a18wax engine.
++const legacyWasmId = (cacheName) => (cacheName.startsWith(ENGINE_CACHE_PREFIX + "version-a18da18acb61485c-") ? "a18wax" : null);
++
++async function pruneEngineCaches(cfg) {
++	const keep = ENGINE_CACHE_PREFIX + cfg.clientVersionUpload;
+ 	for (const name of await caches.keys()) {
+-		if (name.startsWith(ENGINE_CACHE_PREFIX) && name !== ENGINE_CACHE_PREFIX + keep) await caches.delete(name);
++		if (!name.startsWith(ENGINE_CACHE_PREFIX) || name === keep) continue;
++		try {
++			await adoptWasm(name, keep, cfg);
++		} catch (err) {
++			console.warn("[webblox] could not carry the engine over:", err);
++		}
++		await caches.delete(name);
++	}
++}
++
++async function adoptWasm(from, to, cfg) {
++	if (!cfg.wasmVersion) return;
++	const target = await caches.open(to);
++	const old = await caches.open(from);
++	const oldVersion = from.slice(ENGINE_CACHE_PREFIX.length);
++	for (const req of await old.keys()) {
++		if (!req.url.endsWith("/WebClient.wasm")) continue;
++		const hit = await old.match(req);
++		if (!hit || hit.headers.get(WASM_STORED) !== "2") continue;
++		if ((hit.headers.get(WASM_ID) || legacyWasmId(from)) !== cfg.wasmVersion) continue;
++		const href = req.url.replace(`/engine/${oldVersion}/`, `/engine/${cfg.clientVersionUpload}/`);
++		if (href === req.url || (await target.match(href))) continue;
++		const headers = new Headers(hit.headers);
++		headers.set(WASM_ID, cfg.wasmVersion);
++		await target.put(href, new Response(hit.body, { status: 200, headers }));
+ 	}
+ }
+ 
+@@ -77,6 +152,10 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
  	headers.delete("content-length");
  	headers.set("Cross-Origin-Opener-Policy", "same-origin");
  	headers.set("Cross-Origin-Embedder-Policy", "require-corp");
@@ -11819,7 +11873,7 @@ index 154fed5..14543f5 100644
  	headers.set("Cross-Origin-Resource-Policy", "same-origin");
  	for (const [k, v] of Object.entries(extra)) headers.set(k, v);
  	const body = method === "HEAD" || NULL_BODY.has(res.status) ? null : res.body;
-@@ -90,7 +136,7 @@ async function sameOrigin(event, url) {
+@@ -90,7 +169,7 @@ async function sameOrigin(event, url) {
  	const href = url.href.split("#")[0];
  	if (!enginePrefix || !href.startsWith(enginePrefix)) {
  		try {
@@ -11828,7 +11882,7 @@ index 154fed5..14543f5 100644
  		} catch {
  			return Response.error();
  		}
-@@ -104,7 +150,38 @@ async function sameOrigin(event, url) {
+@@ -104,7 +183,38 @@ async function sameOrigin(event, url) {
  		if (cfg.wasmSize) extra["Content-Length"] = String(cfg.wasmSize);
  	}
  	try {
@@ -11867,7 +11921,7 @@ index 154fed5..14543f5 100644
  		if (rel === "WebClient.js" && req.destination === "worker" && res.ok) {
  			res = new Response(workerPrelude(event.clientId) + (await res.text()), {
  				status: 200,
-@@ -120,9 +197,9 @@ async function sameOrigin(event, url) {
+@@ -120,9 +230,9 @@ async function sameOrigin(event, url) {
  
  // Engine files never change within a version, so they are cached by version, which also
  // keeps the ~100 MB WebClient.wasm out of the HTTP cache's size limits.
@@ -11879,7 +11933,7 @@ index 154fed5..14543f5 100644
  	if (hit) return hit;
  	let res;
  	if (cfg.mode === "cdn" && !rel.startsWith("flags/")) {
-@@ -133,9 +210,9 @@ async function engineFile(event, cfg, rel, href) {
+@@ -133,9 +243,9 @@ async function engineFile(event, cfg, rel, href) {
  			headers: { "Content-Type": "application/wasm" },
  		});
  	} else {
@@ -11891,7 +11945,7 @@ index 154fed5..14543f5 100644
  		const copy = new Response(res.clone().body, {
  			status: 200,
  			headers: { "Content-Type": res.headers.get("Content-Type") || "application/octet-stream" },
-@@ -145,9 +222,39 @@ async function engineFile(event, cfg, rel, href) {
+@@ -145,9 +255,40 @@ async function engineFile(event, cfg, rel, href) {
  	return res;
  }
  
@@ -11913,13 +11967,14 @@ index 154fed5..14543f5 100644
 +
 +const WASM_STORED = "x-webblox-stored";
 +async function engineWasm(event, cfg, href, extra) {
++	await adopted;
 +	const cache = await caches.open(ENGINE_CACHE_PREFIX + cfg.clientVersionUpload);
 +	const hit = await cache.match(href);
 +	if (hit && hit.headers.get(WASM_STORED) === "2") return hit;
 +	// Not cached yet, or cached by an older worker without its headers: store an isolated copy (an old entry
 +	// is rewritten from itself, nothing is downloaded again) and serve this launch from a clone of it.
 +	const src = hit || (await engineFile(event, cfg, "WebClient.wasm", href, { store: false }));
-+	const res = isolate(src, { extra: { ...extra, [WASM_STORED]: "2" } });
++	const res = isolate(src, { extra: { ...extra, [WASM_STORED]: "2", ...(cfg.wasmVersion ? { [WASM_ID]: cfg.wasmVersion } : {}) } });
 +	if (res.status !== 200) return res;
 +	event.waitUntil(cache.put(href, res.clone()).catch(() => {}));
 +	return res;
@@ -11932,7 +11987,7 @@ index 154fed5..14543f5 100644
  	let index = 0;
  	let reader = null;
  	return new ReadableStream({
-@@ -238,6 +345,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
+@@ -238,6 +379,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
  	return new Response(nullBody ? null : body, { status: code, statusText: statusText || "", headers: out });
  }
  
@@ -11960,7 +12015,7 @@ index 154fed5..14543f5 100644
  // rbxcdn content is public; when the browser can reach it directly with CORS, that is
  // cheaper than tunnelling it. Hosts that fail are sent through Wisp for a while.
  const directFailed = new Map();
-@@ -262,6 +390,8 @@ async function proxied(event, url) {
+@@ -262,6 +424,8 @@ async function proxied(event, url) {
  	const req = event.request;
  	try {
  		if (isRbxCdnHost(url.hostname) && (req.method === "GET" || req.method === "HEAD")) {
@@ -11969,7 +12024,7 @@ index 154fed5..14543f5 100644
  			const direct = await tryDirect(req, url);
  			if (direct) return direct;
  		}
-@@ -288,7 +418,11 @@ let nextId = 1;
+@@ -288,7 +452,11 @@ let nextId = 1;
  
  self.addEventListener("message", (event) => {
  	const data = event.data;

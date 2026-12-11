@@ -2,6 +2,7 @@
 // assistant's proposed changes shown as an inline diff, and inline suggestions (ghost text).
 import { EditorView, Decoration, WidgetType, ViewPlugin, hoverTooltip, keymap } from '@codemirror/view';
 import { projectAware } from './project.js';
+import { projectData } from './bundle.js';
 import { StateField, StateEffect, Prec } from '@codemirror/state';
 import { linter, forceLinting } from '@codemirror/lint';
 import { autocompletion, completionKeymap, startCompletion } from '@codemirror/autocomplete';
@@ -51,9 +52,10 @@ export function diagnostics({ strict, problems, fix, path = () => '' }) {
       const doc = view.state.doc;
       let list;
       try {
-        list = await analyzer.check(doc.toString(), strict());
-        // Requires of other project files resolve when the script runs (lib/wax/bundle.js); the checker can't see them.
-        list = projectAware(list.map((d) => ({ ...d, line: d.from[0] + 1 })), doc.toString(), path());
+        const code = doc.toString();
+        // Requires of other project files get those files' types (lib/wax/bundle.js projectData).
+        list = await analyzer.check(code, strict(), path() ? projectData(path(), code) : undefined);
+        list = projectAware(list.map((d) => ({ ...d, line: d.from[0] + 1 })), code, path());
       } catch {
         return [];
       }

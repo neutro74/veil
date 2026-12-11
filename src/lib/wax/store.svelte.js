@@ -1,6 +1,8 @@
 // Veil WaX's state. The library (scripts, folders, open tabs) is synced with your Veil account like Notes and
 // Code; the panel's preferences (where it sits, editor options, the shortcut) stay on this device.
+import { untrack } from 'svelte';
 import { syncedDoc } from '../account.svelte.js';
+import { load as loadMenu, seed } from './veilmenu.js';
 
 const uid = () => crypto.randomUUID().slice(0, 8);
 const WELCOME = '--!strict\n-- Veil WaX\nlocal Players = game:GetService("Players")\n\nfor _, player in Players:GetPlayers() do\n\tprint(player.Name, player.UserId)\nend\n';
@@ -17,6 +19,24 @@ $effect.root(() => {
     d.tabs = d.scripts.map((s) => s.id);
     d.current ??= d.tabs[0] ?? null;
     d.v = 2;
+  });
+});
+
+// Veil Menu, the project every library comes with (lib/wax/veilmenu.js): added once the account's copy has
+// loaded (so it lands in the synced library, not a local one about to be replaced), updated with new versions.
+// Its ~200 KB of Luau is a separate file (public/wax/veilmenu.json), fetched once WaX's library is in use.
+$effect.root(() => {
+  $effect(() => {
+    if (!lib.ready || lib.data.v !== 2) return;
+    const data = lib.data;
+    const version = data.veilMenu?.version;
+    untrack(() => {
+      loadMenu()
+        .then((menu) => {
+          if (version !== menu.version && lib.data === data) seed(data, menu);
+        })
+        .catch(() => {});
+    });
   });
 });
 
@@ -80,22 +100,25 @@ export function rename(id, name) {
 }
 
 export function addFolder(name) {
-  name = name.trim().slice(0, 40);
+  name = name.trim().slice(0, 120);
   if (name && !lib.data.folders.includes(name)) lib.data.folders.push(name);
   return name;
 }
 
+// Folders are paths ("Veil Menu/modules"): renaming one renames everything under it too.
+const under = (path, folder) => path === folder || path.startsWith(folder + '/');
 export function renameFolder(from, to) {
-  to = to.trim().slice(0, 40);
+  to = to.trim().slice(0, 120);
   if (!to || to === from || lib.data.folders.includes(to)) return;
-  lib.data.folders[lib.data.folders.indexOf(from)] = to;
-  for (const s of lib.data.scripts) if (s.folder === from) s.folder = to;
+  lib.data.folders = lib.data.folders.map((f) => (under(f, from) ? to + f.slice(from.length) : f));
+  for (const s of lib.data.scripts) if (under(s.folder, from)) s.folder = to + s.folder.slice(from.length);
 }
 
-// The folder's scripts move to the top level; none are deleted.
+// The folder and its subfolders go; their scripts move to the folder's parent (none are deleted).
 export function removeFolder(name) {
-  lib.data.folders = lib.data.folders.filter((f) => f !== name);
-  for (const s of lib.data.scripts) if (s.folder === name) s.folder = '';
+  const parent = name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+  lib.data.folders = lib.data.folders.filter((f) => !under(f, name));
+  for (const s of lib.data.scripts) if (under(s.folder, name)) s.folder = parent;
 }
 
 export function touch(s) {

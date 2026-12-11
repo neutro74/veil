@@ -10,7 +10,7 @@
   import { lib, prefs, byId, create, openTab, closeTab, moveTab, keyLabel } from '../../lib/wax/store.svelte.js';
   import { waxUi, notice } from '../../lib/wax/ui.svelte.js';
   import { push, tally, compact } from '../../lib/wax/log.svelte.js';
-  import { flyIn, grow, columnIn } from '../../lib/wax/motion.js';
+  import { column, flyIn, grow, columnIn } from '../../lib/wax/motion.js';
   import { workspace as ws, reveal } from '../../lib/wax/panes.svelte.js';
   import { iconOf } from '../../lib/wax/classes.js';
   import * as analyzer from '../../lib/wax/analyzer.js';
@@ -374,7 +374,7 @@
 
   <div class="body">
     {#if showLibrary}
-      <div class="side" in:columnIn={{ x: -10 }}><Library onwrite={() => (writing = { text: '', preview: '', busy: false })} /></div>
+      <div class="side" transition:column={{ x: -16 }}><Library onwrite={() => (writing = { text: '', preview: '', busy: false })} /></div>
     {/if}
 
     <div class="main">
@@ -389,6 +389,7 @@
             ondrop={(e) => tabDrop(e, i)}
             onauxclick={(e) => e.button === 1 && closeTab(t.id)}
             animate:flip={{ duration: 180 }}
+            transition:grow={{ duration: 220 }}
             role="tab"
             tabindex="-1"
             aria-selected={t.id === lib.data.current}
@@ -505,7 +506,7 @@
     {/if}
 
     {#if prefs.tools}
-      <aside class="tools" aria-label="Inspector" in:columnIn={{ x: 12 }}>
+      <aside class="tools" aria-label="Inspector" transition:column={{ x: 16 }}>
         <div class="seg" role="tablist">
           {#each TOOLS as t (t.id)}
             <button role="tab" class:on={pane === t.id} aria-selected={pane === t.id} aria-label={t.label} title={t.label} onclick={() => (prefs.tools = t.id)}><t.icon size={13} />{#if pane === t.id}<span class="lbl" transition:grow={{ duration: 240 }}>{t.label}</span>{/if}</button>

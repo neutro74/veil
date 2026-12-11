@@ -10,7 +10,9 @@
 #include "Luau/ToString.h"
 #include "Luau/TypeInfer.h"
 
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include <memory>
 
@@ -21,18 +23,31 @@ namespace
 {
 const Luau::ModuleName MAIN = "main";
 
+// The open script is MAIN. Project files the analyser was given (wax_project) are modules named by their path, so
+// require("lib/state") gets lib/state's real type instead of any; JS resolves each require and passes the links.
 struct Files : Luau::FileResolver
 {
     std::string source;
+    std::unordered_map<std::string, std::string> modules;              // path -> source
+    std::unordered_map<std::string, std::string> links;                // from + '\x1f' + spec -> path
     std::optional<Luau::SourceCode> readSource(const Luau::ModuleName& name) override
     {
-        if (name != MAIN)
+        if (name == MAIN)
+            return Luau::SourceCode{source, Luau::SourceCode::Script};
+        auto it = modules.find(name);
+        if (it == modules.end())
             return std::nullopt;
-        return Luau::SourceCode{source, Luau::SourceCode::Script};
+        return Luau::SourceCode{it->second, Luau::SourceCode::Module};
     }
-    std::optional<Luau::ModuleInfo> resolveModule(const Luau::ModuleInfo*, Luau::AstExpr*, const Luau::TypeCheckLimits&) override
+    std::optional<Luau::ModuleInfo> resolveModule(const Luau::ModuleInfo* context, Luau::AstExpr* expr, const Luau::TypeCheckLimits&) override
     {
-        return std::nullopt;
+        auto* str = expr ? expr->as<Luau::AstExprConstantString>() : nullptr;
+        if (!str || !context)
+            return std::nullopt;
+        auto it = links.find(context->name + '\x1f' + std::string(str->value.data, str->value.size));
+        if (it == links.end())
+            return std::nullopt;
+        return Luau::ModuleInfo{it->second};
     }
     std::string getHumanReadableModuleName(const Luau::ModuleName& name) const override
     {
@@ -312,43 +327,54 @@ extern "C" const char* wax_compile_err()
 // Strict (1) or nonstrict (0) checking, as `--!strict` would set it.
 extern "C" void wax_mode(int strict)
 {
-    configs.config.mode = strict ? Luau::Mode::Strict : Luau::Mode::Nonstrict;
+    Luau::Mode mode = strict ? Luau::Mode::Strict : Luau::Mode::Nonstrict;
+    if (configs.config.mode == mode)
+        return;
+    configs.config.mode = mode;
     frontend->markDirty(MAIN);
+    for (auto& [name, src] : files.modules)
+        frontend->markDirty(name);
 }
 
-// [{severity, message, code, from, to}] for the script.
-extern "C" const char* wax_check(const char* source)
+// Diagnostics as JSON, for one module of a check (errors of the modules it requires are theirs, not its).
+static void report(const Luau::CheckResult& r, const Luau::ModuleName& name)
+{
+    bool first = true;
+    auto item = [&](const char* severity, const std::string& code, const std::string& message, const Luau::Location& l)
+    {
+        if (!first)
+            out += ",";
+        first = false;
+        out += "{\"severity\":\"";
+        out += severity;
+        out += "\",\"code\":";
+        json(out, code);
+        out += ",\"message\":";
+        json(out, message);
+        out += ",";
+        location(out, l);
+        out += "}";
+    };
+    for (auto& e : r.errors)
+    {
+        if (!e.moduleName.empty() && e.moduleName != name)
+            continue;
+        bool syntax = Luau::get_if<Luau::SyntaxError>(&e.data) != nullptr;
+        item("error", syntax ? "syntax" : "type", Luau::toString(e), e.location);
+    }
+    for (auto& w : r.lintResult.errors)
+        item("error", Luau::LintWarning::getName(w.code), w.text, w.location);
+    for (auto& w : r.lintResult.warnings)
+        item("warning", Luau::LintWarning::getName(w.code), w.text, w.location);
+}
+
+static const char* checked(const Luau::ModuleName& name)
 {
     out = "[";
     try
     {
-        update(source);
-        Luau::CheckResult r = frontend->check(MAIN);
-        bool first = true;
-        auto item = [&](const char* severity, const std::string& code, const std::string& message, const Luau::Location& l)
-        {
-            if (!first)
-                out += ",";
-            first = false;
-            out += "{\"severity\":\"";
-            out += severity;
-            out += "\",\"code\":";
-            json(out, code);
-            out += ",\"message\":";
-            json(out, message);
-            out += ",";
-            location(out, l);
-            out += "}";
-        };
-        for (auto& e : r.errors)
-        {
-            bool syntax = Luau::get_if<Luau::SyntaxError>(&e.data) != nullptr;
-            item("error", syntax ? "syntax" : "type", Luau::toString(e), e.location);
-        }
-        for (auto& w : r.lintResult.errors)
-            item("error", Luau::LintWarning::getName(w.code), w.text, w.location);
-        for (auto& w : r.lintResult.warnings)
-            item("warning", Luau::LintWarning::getName(w.code), w.text, w.location);
+        Luau::CheckResult r = frontend->check(name);
+        report(r, name);
     }
     catch (const std::exception& e)
     {
@@ -358,6 +384,76 @@ extern "C" const char* wax_check(const char* source)
     }
     out += "]";
     return out.c_str();
+}
+
+// [{severity, message, code, from, to}] for the script.
+extern "C" const char* wax_check(const char* source)
+{
+    update(source);
+    return checked(MAIN);
+}
+
+// The project the open script and project modules can require. Records split by \x1e, fields by \x1f:
+//   F <path> <source>      a project file, checked as a module named <path>
+//   L <from> <spec> <path> require(<spec>) in <from> (a path, or "main" for the open script) is <path>
+// Replaces the previous project; only modules whose source changed are checked again.
+extern "C" void wax_project(const char* data)
+{
+    std::unordered_map<std::string, std::string> modules;
+    std::unordered_map<std::string, std::string> links;
+    std::string all(data);
+    size_t at = 0;
+    while (at <= all.size())
+    {
+        size_t end = all.find('\x1e', at);
+        if (end == std::string::npos)
+            end = all.size();
+        std::string rec = all.substr(at, end - at);
+        at = end + 1;
+        if (rec.size() < 2)
+            continue;
+        std::vector<std::string> f;
+        size_t p = 0;
+        for (;;)
+        {
+            size_t q = rec.find('\x1f', p);
+            f.push_back(rec.substr(p, q == std::string::npos ? std::string::npos : q - p));
+            if (q == std::string::npos)
+                break;
+            p = q + 1;
+        }
+        if (f[0] == "F" && f.size() >= 3)
+        {
+            // Sources may contain \x1f; everything after the path is the source.
+            size_t s = rec.find('\x1f', 2);
+            modules[f[1]] = rec.substr(s + 1);
+        }
+        else if (f[0] == "L" && f.size() == 4)
+            links[f[1] + '\x1f' + f[2]] = f[3];
+    }
+    for (auto& [name, src] : files.modules)
+    {
+        auto it = modules.find(name);
+        if (it == modules.end() || it->second != src)
+            frontend->markDirty(name);
+    }
+    for (auto& [name, src] : modules)
+        if (!files.modules.count(name))
+            frontend->markDirty(name);
+    if (links != files.links)
+    {
+        for (auto& [name, src] : modules)
+            frontend->markDirty(name);
+        frontend->markDirty(MAIN);
+    }
+    files.modules = std::move(modules);
+    files.links = std::move(links);
+}
+
+// Diagnostics for one project file given to wax_project, with the types of the files it requires.
+extern "C" const char* wax_check_module(const char* path)
+{
+    return checked(path);
 }
 
 // [{label, kind, type, doc, parens, insert, deprecated, colon, match}] at a 0-based line and column.

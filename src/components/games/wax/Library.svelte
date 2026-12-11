@@ -2,9 +2,10 @@
   // Veil WaX's script library: every saved script, in folders, searchable. Click opens a script in a tab;
   // drag one onto a folder to move it; drop .lua/.luau/.txt files here to import them.
   import { slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import { lib, create, openTab, remove, duplicate, rename, addFolder, renameFolder, removeFolder } from '../../../lib/wax/store.svelte.js';
   import { menu, notice } from '../../../lib/wax/ui.svelte.js';
-  import { Plus, Search, Folder, FolderOpen, FileCode2, Star, MoreHorizontal, FolderPlus, Upload, Download, Sparkles, Pencil, Copy, Trash2, FolderInput, X } from '@lucide/svelte';
+  import { ChevronRight, Plus, Search, Folder, FolderOpen, FileCode2, Star, MoreHorizontal, FolderPlus, Upload, Download, Sparkles, Pencil, Copy, Trash2, FolderInput, X } from '@lucide/svelte';
 
   let { onwrite } = $props();
 
@@ -22,9 +23,24 @@
   const sorted = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const starred = $derived(sorted(scripts.filter((s) => s.starred && matches(s))));
   const loose = $derived(sorted(scripts.filter((s) => !s.folder && matches(s))));
-  const folders = $derived(
-    [...lib.data.folders].sort((a, b) => a.localeCompare(b)).map((f) => ({ name: f, scripts: sorted(scripts.filter((s) => s.folder === f && matches(s))) })).filter((f) => !q || f.scripts.length),
-  );
+  // Folders are paths ("Veil Menu/modules/render"); shown as a tree. A folder whose parent isn't in the list
+  // (left behind by an older delete) shows at the top level.
+  const parentOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+  const leaf = (f) => f.slice(f.lastIndexOf('/') + 1);
+  const tree = $derived.by(() => {
+    const all = [...lib.data.folders].sort((a, b) => leaf(a).localeCompare(leaf(b), undefined, { numeric: true }));
+    const nodes = new Map(all.map((f) => [f, { name: f, label: leaf(f), children: [], scripts: sorted(scripts.filter((s) => s.folder === f && matches(s))), hits: 0 }]));
+    const roots = [];
+    for (const f of all) {
+      const parent = nodes.get(parentOf(f));
+      (parent ? parent.children : roots).push(nodes.get(f));
+    }
+    // How many matching scripts each subtree holds (search hides empty branches).
+    const count = (n) => (n.hits = n.scripts.length + n.children.reduce((sum, c) => sum + count(c), 0));
+    roots.forEach(count);
+    return roots;
+  });
+  const folders = $derived(tree.filter((f) => !q || f.hits));
 
   function exportOne(s) {
     const a = document.createElement('a');
@@ -128,9 +144,14 @@
     const v = e.currentTarget.value;
     if (renaming?.kind === 'script') rename(renaming.id, v);
     else if (renaming?.kind === 'folder') {
+      // The field edits the folder's own name; its place in the tree stays.
       const was = renaming.id;
-      renameFolder(was, v);
-      if (open[was]) open[v.trim()] = true;
+      const name = v.trim().replace(/\//g, '-');
+      const to = (parentOf(was) ? parentOf(was) + '/' : '') + name;
+      if (name && to !== was) {
+        renameFolder(was, to);
+        for (const key of Object.keys(open)) if (key === was || key.startsWith(was + '/')) open[to + key.slice(was.length)] = open[key];
+      }
     }
     renaming = null;
   }
@@ -146,6 +167,39 @@
     dragging = null;
   }
 </script>
+
+{#snippet folderNode(f)}
+  <div
+    class="folder"
+    class:drop={dropOn === f.name}
+    ondragover={(e) => (e.preventDefault(), e.stopPropagation(), (dropOn = f.name))}
+    ondragleave={() => dropOn === f.name && (dropOn = null)}
+    ondrop={(e) => (e.stopPropagation(), drop(e, f.name))}
+    oncontextmenu={(e) => (e.stopPropagation(), folderMenu(e, f.name))}
+    role="group"
+  >
+    {#if renaming?.kind === 'folder' && renaming.id === f.name}
+      <div class="row"><Folder size={14} /><!-- svelte-ignore a11y_autofocus --><input autofocus value={f.label} onblur={commitRename} onkeydown={renameKeys} onfocus={(e) => e.currentTarget.select()} /></div>
+    {:else}
+      <div class="row">
+        <button class="name" onclick={() => (open[f.name] = !open[f.name])} ondblclick={() => (renaming = { kind: 'folder', id: f.name })} title={f.name}>
+          <span class="chev" class:down={open[f.name] || q}><ChevronRight size={12} /></span>
+          {#if open[f.name] || q}<FolderOpen size={14} />{:else}<Folder size={14} />{/if}
+          <span>{f.label}</span>
+          <span class="count">{f.hits}</span>
+        </button>
+        <button class="more" onclick={(e) => folderMenu(e, f.name, e.currentTarget)} aria-label="More"><MoreHorizontal size={14} /></button>
+      </div>
+    {/if}
+    {#if open[f.name] || q}
+      <div class="inner" transition:slide={{ duration: 200, easing: cubicOut }}>
+        {#each f.children.filter((c) => !q || c.hits) as c (c.name)}{@render folderNode(c)}{/each}
+        {#each f.scripts as s (s.id)}{@render row(s)}{/each}
+        {#if !f.scripts.length && !f.children.length}<p class="hint">Drag scripts here</p>{/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet row(s)}
   <div
@@ -198,36 +252,7 @@
       {#each starred as s (s.id)}{@render row(s)}{/each}
       <div class="label">All scripts</div>
     {/if}
-    {#each folders as f (f.name)}
-      <div
-        class="folder"
-        class:drop={dropOn === f.name}
-        ondragover={(e) => (e.preventDefault(), (dropOn = f.name))}
-        ondragleave={() => dropOn === f.name && (dropOn = null)}
-        ondrop={(e) => (e.stopPropagation(), drop(e, f.name))}
-        oncontextmenu={(e) => folderMenu(e, f.name)}
-        role="group"
-      >
-        {#if renaming?.kind === 'folder' && renaming.id === f.name}
-          <div class="row"><Folder size={14} /><!-- svelte-ignore a11y_autofocus --><input autofocus value={f.name} onblur={commitRename} onkeydown={renameKeys} onfocus={(e) => e.currentTarget.select()} /></div>
-        {:else}
-          <div class="row">
-            <button class="name" onclick={() => (open[f.name] = !open[f.name])} ondblclick={() => (renaming = { kind: 'folder', id: f.name })}>
-              {#if open[f.name] || q}<FolderOpen size={14} />{:else}<Folder size={14} />{/if}
-              <span>{f.name}</span>
-              <span class="count">{f.scripts.length}</span>
-            </button>
-            <button class="more" onclick={(e) => folderMenu(e, f.name, e.currentTarget)} aria-label="More"><MoreHorizontal size={14} /></button>
-          </div>
-        {/if}
-        {#if open[f.name] || q}
-          <div class="inner" transition:slide={{ duration: 160 }}>
-            {#each f.scripts as s (s.id)}{@render row(s)}{/each}
-            {#if !f.scripts.length}<p class="hint">Drag scripts here</p>{/if}
-          </div>
-        {/if}
-      </div>
-    {/each}
+    {#each folders as f (f.name)}{@render folderNode(f)}{/each}
     <div class="loose" class:drop={dropOn === ''} ondragover={(e) => (e.preventDefault(), (dropOn = ''))} role="group">
       {#each loose as s (s.id)}{@render row(s)}{/each}
     </div>
@@ -393,7 +418,18 @@
     color: var(--text);
   }
   .inner {
-    padding-left: 12px;
+    padding-left: 10px;
+    margin-left: 7px;
+    border-left: 1px solid var(--line);
+  }
+  .chev {
+    display: inline-flex;
+    flex: none;
+    color: var(--faint);
+    transition: transform var(--t) var(--ease);
+  }
+  .chev.down {
+    transform: rotate(90deg);
   }
   .folder.drop,
   .loose.drop {

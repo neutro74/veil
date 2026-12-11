@@ -62,6 +62,26 @@ export function graph(entry, files = lib.data.scripts) {
   return { mods, missing };
 }
 
+// The project as the analyser takes it (scripts/wax/luau.cpp wax_project): every file, and what each require
+// resolves to. `mainPath` is the file open in the editor, `mainCode` its live text: the checker checks that as
+// "main", so its requires are linked from "main".
+export function projectData(mainPath = '', mainCode = null, files = lib.data.scripts) {
+  const records = [];
+  const link = (from, path, code) => {
+    for (const spec of requiresOf(code)) {
+      const hit = resolve(spec, path, files);
+      if (hit) records.push(['L', from, spec, pathOf(hit)].join('\x1f'));
+    }
+  };
+  for (const f of files) {
+    const path = pathOf(f);
+    records.push(['F', path, f.code].join('\x1f'));
+    link(path, path, f.code);
+  }
+  if (mainPath) link('main', mainPath, mainCode ?? files.find((f) => pathOf(f) === mainPath)?.code ?? '');
+  return records.join('\x1e');
+}
+
 const luaStr = (s) => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
 
 // Lua that loads the bundle and returns the entry's results. With `capture`, print/warn go into a list that is

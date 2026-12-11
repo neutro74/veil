@@ -81,7 +81,7 @@ if (!existsSync(wasm) || force) {
     '-O2', '-std=c++17', '-fexceptions', ...inc, join(ROOT, 'scripts', 'wax', 'luau.cpp'), ...libs,
     '-o', join(OUT, 'luau.js'),
     '-sMODULARIZE=1', '-sEXPORT_ES6=1', '-sENVIRONMENT=worker,web', '-sALLOW_MEMORY_GROWTH=1', '-sSTACK_SIZE=4MB', '-sINITIAL_MEMORY=64MB',
-    '-sEXPORTED_FUNCTIONS=["_wax_init","_wax_check","_wax_complete","_wax_hover","_wax_mode","_wax_compile","_wax_compile_len","_wax_compile_err","_wax_compile_hex"]', '-sEXPORTED_RUNTIME_METHODS=["cwrap"]',
+    '-sEXPORTED_FUNCTIONS=["_wax_init","_wax_check","_wax_complete","_wax_hover","_wax_mode","_wax_project","_wax_check_module","_wax_compile","_wax_compile_len","_wax_compile_err","_wax_compile_hex"]', '-sEXPORTED_RUNTIME_METHODS=["cwrap"]',
   ]);
 }
 console.log('wax: built ' + OUT);

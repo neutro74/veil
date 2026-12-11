@@ -9,6 +9,7 @@ import { lib, create as createScript, byId } from './store.svelte.js';
 import { bundleSource } from './bundle.js';
 import * as project from './project.js';
 import { projectAware, lineOf } from './project.js';
+import { projectData } from './bundle.js';
 
 const fileOp = (f) => {
   try {
@@ -47,6 +48,7 @@ export const WAX_TOOLS = [
   fn('decompile_bytecode', 'Decompile raw Roblox Source-blob or Luau v14 bytecode, supplied as hex.', { hex: { type: 'string' } }, ['hex']),
   fn('run_luau', 'Run Luau in the running game and return print/warn output and the return value. mode "wax" (executor env) or "roblox" (game console env).', { source: { type: 'string' }, mode: { type: 'string' }, timeout: { type: 'integer' } }, ['source']),
   fn('typecheck_luau', 'Type-check Luau source with Roblox definitions and return diagnostics.', { source: { type: 'string' }, strict: { type: 'boolean' } }, ['source']),
+  fn('inspect_gui', 'Measure a UI in the running game and report what looks broken: text that does not fit (TextFits false), things off screen or cut off by a clipping parent, overlapping siblings, low-contrast or tiny text, plus the layout in absolute pixels. Pass the ScreenGui or frame name (searched under gethui() and PlayerGui) or a full path; with no name it lists the GUIs. Use it after building or changing UI, and fix every problem it reports.', { name: { type: 'string' } }, []),
   fn('typecheck_project', 'Type-check every file in the user\'s WaX project library and return diagnostics grouped by file.', { strict: { type: 'boolean' } }, []),
   fn('run_project_file', 'Run a project file in the live game, together with every project file it require()s, and return its print/warn output, errors and return value.', { path: { type: 'string' }, mode: { type: 'string', enum: ['wax', 'roblox'] } }, ['path']),
   fn('list_project_files', 'List the user\'s WaX project (folders and files, with line counts).', {}, []),
@@ -114,6 +116,115 @@ for _, p in ipairs(props) do
 end
 for _, c in ipairs(root:GetChildren()) do out[#out + 1] = "child " .. c.Name .. " [" .. c.ClassName .. "]" end
 return table.concat(out, "\\n")`;
+}
+
+// A UI's layout as measured in the game, with what usually looks broken: text that doesn't fit, things off
+// screen or spilling out of a clipping parent, overlapping siblings, unreadable contrast, tiny text.
+function guiQuery(name) {
+  return `local NAME = ${luaStr(name || '')}
+local players = game:GetService("Players")
+local hui = (typeof(gethui) == "function") and gethui() or nil
+local places = {}
+if hui then places[#places + 1] = hui; if hui.Parent then places[#places + 1] = hui.Parent end end
+local pg = players.LocalPlayer and players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if pg then places[#places + 1] = pg end
+local root
+if NAME:find("%.") then
+  root = game
+  for seg in NAME:gmatch("[^.]+") do
+    if not (root == game and (seg == "game" or seg == "Game")) then root = root and root:FindFirstChild(seg) end
+  end
+elseif NAME ~= "" then
+  for _, place in ipairs(places) do root = root or place:FindFirstChild(NAME, true) end
+end
+if not root then
+  local names = {}
+  for _, place in ipairs(places) do
+    for _, c in ipairs(place:GetChildren()) do
+      if c:IsA("LayerCollector") and c ~= hui then names[#names + 1] = c:GetFullName() end
+    end
+  end
+  return (NAME ~= "" and ("No GUI named " .. NAME .. ". ") or "") .. "GUIs you can inspect:\\n" .. table.concat(names, "\\n")
+end
+local view = workspace.CurrentCamera.ViewportSize
+local out, findings = {}, {}
+local function add(kind, text) if #findings < 40 then findings[#findings + 1] = "- " .. kind .. ": " .. text end end
+local function rel(o) local s = o:GetFullName(); local r = root:GetFullName(); return (s:sub(1, #r) == r) and (root.Name .. s:sub(#r + 1)) or s end
+local function hex(c) return string.format("#%02x%02x%02x", math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255)) end
+local function lum(c)
+  local function ch(v) return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+  return 0.2126 * ch(c.R) + 0.7152 * ch(c.G) + 0.0722 * ch(c.B)
+end
+local function shown(o)
+  local p = o
+  while p and p ~= root.Parent do
+    if p:IsA("GuiObject") and not p.Visible then return false end
+    if p:IsA("LayerCollector") and not p.Enabled then return false end
+    p = p.Parent
+  end
+  return true
+end
+local function backdrop(o)
+  local p = o
+  while p and p:IsA("GuiObject") do
+    if p.BackgroundTransparency < 0.5 and p ~= o then return p.BackgroundColor3 end
+    p = p.Parent
+  end
+  return nil
+end
+local function laidOut(o) return o.Parent and (o.Parent:FindFirstChildOfClass("UIListLayout") or o.Parent:FindFirstChildOfClass("UIGridLayout")) ~= nil end
+local count = 0
+local function visit(o, depth)
+  if o:IsA("GuiObject") and shown(o) then
+    count += 1
+    local p, s = o.AbsolutePosition, o.AbsoluteSize
+    local line = string.rep("  ", depth) .. o.Name .. " [" .. o.ClassName .. "] at " .. math.floor(p.X) .. "," .. math.floor(p.Y) .. " size " .. math.floor(s.X) .. "x" .. math.floor(s.Y)
+    if o.BackgroundTransparency < 1 then line ..= " bg " .. hex(o.BackgroundColor3) .. (o.BackgroundTransparency > 0 and (" a" .. string.format("%.2f", 1 - o.BackgroundTransparency)) or "") end
+    if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+      local t = o.Text
+      line ..= " text " .. string.format("%q", #t > 40 and (t:sub(1, 40) .. "…") or t) .. " " .. hex(o.TextColor3) .. " " .. tostring(o.TextSize) .. "px"
+      if t ~= "" and not o.TextFits then add("TEXT DOESN'T FIT", rel(o) .. " " .. string.format("%q", t:sub(1, 60)) .. " in " .. math.floor(s.X) .. "x" .. math.floor(s.Y)) end
+      if t ~= "" and o.TextSize < 11 and not o.TextScaled then add("TINY TEXT", rel(o) .. " is " .. o.TextSize .. "px") end
+      local bg = backdrop(o) or (o.BackgroundTransparency < 0.5 and o.BackgroundColor3 or nil)
+      if bg and t ~= "" and o.TextTransparency < 0.5 then
+        local a, b = lum(o.TextColor3), lum(bg)
+        local ratio = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05)
+        if ratio < 3 then add("LOW CONTRAST", rel(o) .. " text " .. hex(o.TextColor3) .. " on " .. hex(bg) .. string.format(" (%.1f:1)", ratio)) end
+      end
+    end
+    if count <= 160 then out[#out + 1] = line end
+    if s.X < 1 or s.Y < 1 then add("ZERO SIZE", rel(o)) end
+    if p.X + s.X < 0 or p.Y + s.Y < 0 or p.X > view.X or p.Y > view.Y then add("OFF SCREEN", rel(o) .. " at " .. math.floor(p.X) .. "," .. math.floor(p.Y))
+    elseif (p.X < -1 or p.Y < -1 or p.X + s.X > view.X + 1 or p.Y + s.Y > view.Y + 1) and depth <= 2 then add("PARTLY OFF SCREEN", rel(o)) end
+    local parent = o.Parent
+    if parent and parent:IsA("GuiObject") and parent.ClipsDescendants and not parent:IsA("ScrollingFrame") then
+      local pp, ps = parent.AbsolutePosition, parent.AbsoluteSize
+      if p.X < pp.X - 1 or p.Y < pp.Y - 1 or p.X + s.X > pp.X + ps.X + 1 or p.Y + s.Y > pp.Y + ps.Y + 1 then add("CUT OFF BY PARENT", rel(o) .. " spills out of " .. parent.Name .. " (ClipsDescendants)") end
+    end
+  end
+  local kids = {}
+  for _, c in ipairs(o:GetChildren()) do if c:IsA("GuiObject") then kids[#kids + 1] = c end end
+  -- Overlapping siblings that aren't in a layout.
+  for i = 1, #kids do
+    local a = kids[i]
+    if a.Visible and not laidOut(a) and (a.BackgroundTransparency < 1 or a:IsA("TextLabel") or a:IsA("TextButton")) then
+      for j = i + 1, #kids do
+        local b = kids[j]
+        if b.Visible and (b.BackgroundTransparency < 1 or b:IsA("TextLabel") or b:IsA("TextButton")) then
+          local ap, as, bp, bs = a.AbsolutePosition, a.AbsoluteSize, b.AbsolutePosition, b.AbsoluteSize
+          local w = math.min(ap.X + as.X, bp.X + bs.X) - math.max(ap.X, bp.X)
+          local h = math.min(ap.Y + as.Y, bp.Y + bs.Y) - math.max(ap.Y, bp.Y)
+          local small = math.min(as.X * as.Y, bs.X * bs.Y)
+          if w > 0 and h > 0 and small > 0 and (w * h) / small > 0.3 then add("OVERLAP", rel(a) .. " and " .. b.Name) end
+        end
+      end
+    end
+  end
+  for _, c in ipairs(o:GetChildren()) do visit(c, depth + (o:IsA("GuiObject") and 1 or 0)) end
+end
+visit(root, 0)
+local head = root:GetFullName() .. " [" .. root.ClassName .. "], screen " .. math.floor(view.X) .. "x" .. math.floor(view.Y) .. ", " .. count .. " visible objects"
+return head .. "\\n" .. (#findings > 0 and ("Problems:\\n" .. table.concat(findings, "\\n")) or "No layout problems found.") .. "\\nLayout (absolute pixels):\\n" .. table.concat(out, "\\n") .. (count > 160 and "\\n… (" .. (count - 160) .. " more)" or "")`;
 }
 
 function searchQuery(query, className) {
@@ -271,6 +382,8 @@ export async function runWaxTool(name, a = {}) {
     }
     case 'read_instance':
       return gameTool(instanceQuery(a.path));
+    case 'inspect_gui':
+      return gameTool(guiQuery(a.name));
     case 'search_instances':
       return gameTool(searchQuery(a.query, a.class));
     case 'game_info':
@@ -341,17 +454,22 @@ export async function runWaxTool(name, a = {}) {
       }
     }
     case 'typecheck_project': {
+      // Every file, with requires between project files resolved: calling a function another module doesn't
+      // have, or passing it the wrong types, is an error here.
       const strict = a.strict !== false;
       const out = [];
+      const paths = lib.data.scripts.map(projectPath);
+      let results = null;
+      try {
+        results = await analyzer.checkProject(projectData(), paths, strict);
+      } catch (e) {
+        return 'Type checker unavailable: ' + (e?.message || e);
+      }
       for (const f of lib.data.scripts) {
-        try {
-          const problems = projectAware(await analyzer.check(f.code, strict), f.code, projectPath(f));
-          if (!problems.length) continue;
-          out.push(`${projectPath(f)}:`);
-          for (const p of problems.slice(0, 50)) out.push(`  line ${lineOf(p)}: ${p.severity || 'error'}: ${p.message}`);
-        } catch (e) {
-          out.push(`${projectPath(f)}: checker failed: ${e?.message || e}`);
-        }
+        const problems = projectAware(results[projectPath(f)] ?? [], f.code, projectPath(f));
+        if (!problems.length) continue;
+        out.push(`${projectPath(f)}:`);
+        for (const p of problems.slice(0, 50)) out.push(`  line ${lineOf(p)}: ${p.severity || 'error'}: ${p.message}`);
       }
       return out.length ? out.join('\n') : 'No problems in the project.';
     }

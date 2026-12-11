@@ -36,6 +36,9 @@ async function start(base) {
     complete: m.cwrap('wax_complete', 'string', ['string', 'number', 'number']),
     hover: m.cwrap('wax_hover', 'string', ['string', 'number', 'number']),
     mode: m.cwrap('wax_mode', null, ['number']),
+    // Older builds of luau.wasm have no project support; checks then see requires as unknown.
+    project: m._wax_project ? m.cwrap('wax_project', null, ['string']) : null,
+    checkModule: m._wax_check_module ? m.cwrap('wax_check_module', 'string', ['string']) : null,
     compileHex: m.cwrap('wax_compile_hex', 'string', ['string', 'number']),
     compileErr: m.cwrap('wax_compile_err', 'string', []),
   };
@@ -121,10 +124,20 @@ const OPS = {
     await ready;
     return true;
   },
-  async check({ code, strict }) {
+  async check({ code, strict, project }) {
     await ready;
     api.mode(strict ? 1 : 0);
+    setProject(project);
     return JSON.parse(api.check(code));
+  },
+  // Every project file at once, each with the types of the files it requires: { [path]: problems }.
+  async checkProject({ project, paths, strict }) {
+    await ready;
+    api.mode(strict ? 1 : 0);
+    setProject(project);
+    const out = {};
+    for (const path of paths) out[path] = api.checkModule ? JSON.parse(api.checkModule(path)) : [];
+    return out;
   },
   async complete({ code, line, column }) {
     await ready;
@@ -178,11 +191,21 @@ const OPS = {
   // Compiles one script to the loadstring envelope hex the client runs.
   async compile({ code }) {
     await ready;
-    const hex = api.compileHex(code, code.length);
+    // The length is in bytes: code.length counts UTF-16 units, so any non-ASCII character cut the end off.
+    const hex = api.compileHex(code, new TextEncoder().encode(code).length);
     if (!hex) throw new Error(api.compileErr() || 'compile failed');
     return envelopeHex(fromHex(hex));
   },
 };
+
+// The project the checker resolves requires against (lib/wax/bundle.js projectData): sent with each check, applied
+// only when it changed (the analyser re-checks just the files that did).
+let lastProject = null;
+function setProject(project) {
+  if (project == null || project === lastProject || !api.project) return;
+  lastProject = project;
+  api.project(project);
+}
 
 self.onmessage = async ({ data }) => {
   const { id, op, ...args } = data;

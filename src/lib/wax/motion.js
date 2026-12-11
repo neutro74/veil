@@ -59,3 +59,17 @@ export function columnIn(node, { x = 12, duration = 200, delay = 0 } = {}) {
   if (reduced()) return calm(node, { duration });
   return { delay, duration, easing: cubicOut, css: (t) => `opacity:${t};transform:translateX(${(1 - t) * x}px)` };
 }
+
+// A side column (library, agent, inspector) opening or closing: its width grows from nothing while it fades and
+// slides in from its side, so the editor beside it moves over smoothly instead of jumping. Both ways.
+export function column(node, { x = 16, duration = 280, delay = 0 } = {}) {
+  if (reduced()) return calm(node, { duration });
+  const w = node.getBoundingClientRect().width;
+  const ease = (t) => 1 - Math.pow(1 - t, 4); // Veil's --ease, near enough
+  return {
+    delay,
+    duration,
+    easing: ease,
+    css: (t, u) => `overflow:hidden;flex-shrink:0;min-width:0;width:${t * w}px;opacity:${Math.min(1, t * 1.4)};transform:translateX(${u * x}px)`,
+  };
+}

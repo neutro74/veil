@@ -7,13 +7,13 @@
   import { fade, slide } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { markdown } from '../../../lib/markdown.js';
-  import { agent } from '../../../lib/wax/ai.js';
+  import { workLog, agent } from '../../../lib/wax/ai.js';
   import { chats, lib } from '../../../lib/wax/store.svelte.js';
   import { executorReady } from '../../../lib/wax/exec.js';
   import { undo as undoChange, find as findFile, open as openFile } from '../../../lib/wax/project.js';
   import { diffLines } from '../../../lib/wax/diff.js';
   import { notice } from '../../../lib/wax/ui.svelte.js';
-  import { reduced, columnIn } from '../../../lib/wax/motion.js';
+  import { column, reduced, columnIn } from '../../../lib/wax/motion.js';
   import Code from './Code.svelte';
   import { ArrowUp, Square, SquarePen, FileDiff, CornerDownLeft, FilePlus2, Copy, TriangleAlert, TextSelect, LoaderCircle, Check, X, Circle, CircleDot, ChevronRight, Undo2, FilePen, FileX2, FileOutput, FileCode2, Gamepad2 } from '@lucide/svelte';
 
@@ -60,14 +60,16 @@
     // Read back through the store, so pushes go through Svelte's proxy and the panel redraws.
     if (!chats[KEY]) chats[KEY] = [];
     const list = chats[KEY];
-    // Earlier turns go back as text, with the files they changed noted so the agent knows what it already did.
-    const history = list
-      .filter((i) => i.done !== false)
-      .slice(-12)
-      .map((i) => ({
-        role: i.role,
-        content: i.role === 'user' ? i.text : (i.parts ?? []).filter((p) => 'text' in p).map((p) => p.text).join('') + (i.changes?.length ? `\n\n(Files changed: ${i.changes.map((c) => `${c.kind} ${c.path}`).join(', ')})` : '') || '(no reply)',
-      }));
+    // Earlier turns go back as text; an answer also carries its work log (steps, plan, files changed), so
+    // "continue" picks up where it stopped instead of reading everything again.
+    const done = list.filter((i) => i.done !== false).slice(-12);
+    const history = done.map((i, n) => {
+      if (i.role === 'user') return { role: 'user', content: i.text };
+      const text = (i.parts ?? []).filter((p) => 'text' in p).map((p) => p.text).join('');
+      const latest = n === done.length - 1;
+      const log = i.log?.length || i.changes?.length || i.plan?.length ? '\n\n' + workLog(latest ? i.log ?? [] : (i.log ?? []).slice(-15), i) : '';
+      return { role: 'assistant', content: (text + log).trim() || '(no reply)' };
+    });
     list.push({ role: 'user', text: q });
     list.push({ role: 'assistant', parts: [], changes: [], plan: null, done: false });
     const turn = list[list.length - 1];
@@ -155,7 +157,7 @@
   const elapsed = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
 </script>
 
-<aside class="chat" in:columnIn={{ x: 12 }}>
+<aside class="chat" transition:column|global={{ x: 16 }}>
   <div class="inner">
     <header>
       <b>Agent</b>

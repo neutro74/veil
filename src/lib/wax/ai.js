@@ -27,7 +27,8 @@ UI that looks designed, not default:
 - Type: Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Medium) (also Montserrat, Nunito, Roboto, RobotoMono for code); title 18-20 SemiBold, body 14, captions 12 in the secondary color; left-align lists; TextTruncate AtEnd where text can overflow. No all-caps walls.
 - Motion with TweenService: TweenInfo.new(0.16-0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out) for hover, press and open/close (fade plus a slight size or position move). Toggles are pill switches whose knob slides; sliders drag with UserInputService (InputBegan/InputChanged/InputEnded); a title bar drags the window; include close and minimize, and a keybind to show/hide.
 - Structure bigger UIs: a sidebar or tab row, sections with small secondary-color headings, consistent component builders (makeButton, makeToggle, makeSlider) instead of repeated inline code.
-- After building UI with a game running, run it and read it back (read_instance / search_instances under gethui()) to confirm it exists, is visible and sized; fix what is off.`;
+- After building or changing UI with a game running, run it and call inspect_gui with its name: it measures the UI in the game and lists text that doesn't fit, things off screen or cut off, overlaps, low contrast and tiny text. Fix every problem it reports and check again. Don't call UI done without this.
+- Icons: Builder Icons, the font Roblox's own UI uses, is in the client: a TextLabel with FontFace = Font.new("rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json") and Text = an icon name ("gear", "eye", "magnifying-glass", "x", "chevron-small-down", "person-running"...) draws that icon. Use it instead of letters or emoji for icons.`;
 
 // Veil's AI settings (Settings > Assistant): the same effort and persona as the main assistant.
 const persona = () => {
@@ -88,7 +89,10 @@ How you work:
 - A question gets a direct answer; use tools only when they help.
 - For a task with several steps, call update_plan first (two to six short steps), then keep it current: one step "active" at a time, finished ones "done".
 - Change code through the file tools, never by pasting whole files into your reply. Read a file (read_project_file) before editing it. Use edit_project_file for changes to an existing file and write_project_file for new files. For bigger features, split the code into modules in folders (for example lib/, ui/) and connect them with require("lib/name"): Run bundles a script with every project file it requires.
-- After changing code, call typecheck_project and fix what it reports. When a game is running and the code is meant to run, run it with run_project_file and check the output; fix errors and run again.
+- After changing code, call typecheck_project and fix what it reports. It follows require() between project files, so calling a function another module doesn't have, or with the wrong arguments, shows up there. When a game is running and the code is meant to run, run it with run_project_file and check the output; fix errors and run again.
+- Edits: copy the text to find exactly as read_project_file showed it, without the line numbers. The tool's reply shows the changed lines as they are now; you don't need to read the file again to check an edit.
+- Long tasks: older steps are folded into a work log in the conversation. Trust it: don't re-read files you already changed unless you need lines you haven't seen, and pick up from the plan.
+- The library comes with "Veil Menu" (folder Veil Menu, entry Veil Menu/main), Veil's own menu: a worked example of a multi-file project, its UI kit (ui/kit, ui/controls) and modules. Read it for patterns when useful; don't change it unless the user asks you to.
 - To learn about the game, use game_info, game_tree, search_instances and read_instance before guessing names or paths.
 - When you are done, reply with a short summary: what you changed (file names) and anything the user has to do. Don't repeat code the tools already wrote.
 - Write modern Luau (task library, compound assignment, string interpolation, type annotations where they help). Never use emoji.
@@ -107,6 +111,7 @@ const STEP = {
   game_tree: (a) => `Reading the game's layout${a.path && a.path !== 'game' ? ` under ${a.path}` : ''}`,
   read_game_file: (a) => `Reading ${a.path}`,
   read_instance: (a) => `Reading ${a.path}`,
+  inspect_gui: (a) => (a.name ? `Measuring the ${a.name} UI` : 'Listing the UIs on screen'),
   search_instances: (a) => `Searching the game for ${[a.query && `"${a.query}"`, a.class].filter(Boolean).join(' ') || 'instances'}`,
   game_info: () => 'Reading the game info',
   list_game_files: (a) => `Listing ${a.path || 'the services'}`,
@@ -148,22 +153,40 @@ export async function agent({ name, code, selection, problems, history = [], que
   turn.parts ??= [];
   turn.changes ??= [];
   collect(turn.changes);
-  const messages = [{ role: 'system', content: agentSystem({ name, code, selection, problems }) }, ...history, { role: 'user', content: question }];
+  const head = [{ role: 'system', content: agentSystem({ name, code, selection, problems }) }, ...history];
+  const ask = { role: 'user', content: question };
+  // Each round: { assistant, tools: [tool messages], log: one line per call for the work log }.
+  const rounds = [];
+  const condensed = []; // log lines of rounds folded out of the conversation
   const tools = [...WAX_TOOLS, PLAN_TOOL];
-  const ROUNDS = 40;
   const say = (t) => {
     const last = turn.parts.at(-1);
     if (last && 'text' in last) last.text += t;
     else turn.parts.push({ text: t });
     onUpdate();
   };
+  // What the model sees: older rounds fold into a work log (the server takes at most 200 messages, and old file
+  // reads only crowd the context), recent ones stay whole; reasoning goes back only for the newest rounds.
+  const conversation = () => {
+    while (rounds.length > 1 && (rounds.length > KEEP_ROUNDS || messageCount() > MAX_MESSAGES)) condensed.push(...rounds.shift().log);
+    const out = [...head];
+    out.push(condensed.length ? { role: 'user', content: `${question}\n\n${workLog(condensed, turn)}` } : ask);
+    rounds.forEach((r, i) => {
+      const age = rounds.length - 1 - i;
+      out.push({ ...r.assistant, reasoning_content: age < KEEP_REASONING ? r.assistant.reasoning_content : '' });
+      for (const t of r.tools) out.push(age < KEEP_FULL_RESULTS || t.content.length <= 1500 ? t : { ...t, content: t.content.slice(0, 1500) + `\n… (trimmed from ${t.content.length} characters; read it again if you need the rest)` });
+    });
+    return out;
+  };
+  const messageCount = () => head.length + 1 + rounds.reduce((n, r) => n + 1 + r.tools.length, 0);
   try {
     for (let round = 0; round < ROUNDS; round++) {
-      const stream = await aiStream({ effort: settings.ai.effort, messages, tools }, signal);
+      const stream = await aiStream({ effort: settings.ai.effort, messages: conversation(), tools }, signal);
       const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
       signal.addEventListener('abort', () => reader.cancel().catch(() => {}), { once: true });
       let buf = '';
       let answer = '';
+      let reasoning = '';
       const calls = [];
       for (;;) {
         const { done, value } = await reader.read();
@@ -180,6 +203,7 @@ export async function agent({ name, code, selection, problems, history = [], que
           } catch {
             continue;
           }
+          if (m.r) reasoning += m.r;
           if (m.c) {
             answer += m.c;
             say(m.c);
@@ -196,7 +220,13 @@ export async function agent({ name, code, selection, problems, history = [], que
       if (signal.aborted) return;
       const real = calls.filter(Boolean);
       if (!real.length) return;
-      messages.push({ role: 'assistant', content: answer, tool_calls: real.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) });
+      const current = {
+        // DeepSeek's thinking mode needs a tool-calling turn's reasoning back, or it loses the thread between rounds.
+        assistant: { role: 'assistant', content: answer, reasoning_content: reasoning, tool_calls: real.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) },
+        tools: [],
+        log: [],
+      };
+      rounds.push(current);
       for (const c of real) {
         if (signal.aborted) return;
         let args = {};
@@ -206,7 +236,7 @@ export async function agent({ name, code, selection, problems, history = [], que
         if (c.name === 'update_plan') {
           turn.plan = (Array.isArray(args.steps) ? args.steps : []).map((x) => ({ title: String(x.title ?? ''), status: ['pending', 'active', 'done'].includes(x.status) ? x.status : 'pending' }));
           onUpdate();
-          messages.push({ role: 'tool', tool_call_id: c.id, content: 'Plan updated.' });
+          current.tools.push({ role: 'tool', tool_call_id: c.id, content: 'Plan updated.' });
           continue;
         }
         turn.parts.push({ step: { tool: c.name, label: stepLabel(c.name, args), state: 'run' } });
@@ -222,13 +252,33 @@ export async function agent({ name, code, selection, problems, history = [], que
         step.detail = step.state === 'bad' ? result.split('\n')[0].slice(0, 200) : summary(c.name, result);
         step.result = result.length > 4000 ? result.slice(0, 4000) + '\n…' : result;
         onUpdate();
-        messages.push({ role: 'tool', tool_call_id: c.id, content: result.slice(0, 60000) });
+        current.tools.push({ role: 'tool', tool_call_id: c.id, content: result.slice(0, 60000) });
+        const line = `- ${step.label}: ${step.state === 'bad' ? 'FAILED ' + step.detail : step.detail || result.split('\n')[0].slice(0, 160)}`;
+        current.log.push(line);
+        (turn.log ??= []).push(line);
       }
     }
-    say(`\n\n_Stopped after ${ROUNDS} rounds of tool use. Say "continue" to keep going._`);
+    turn.cutoff = true;
+    say(`\n\n_Paused after ${ROUNDS} rounds of tool use. Say "continue" and I'll pick up from the work log._`);
   } finally {
     collect(null);
   }
+}
+
+// How much of a long run the model sees in full (see conversation() in agent()).
+const ROUNDS = 150;
+const KEEP_ROUNDS = 24;
+const KEEP_FULL_RESULTS = 6;
+const KEEP_REASONING = 8;
+const MAX_MESSAGES = 170;
+
+// The steps folded out of the conversation (and, from Chat.svelte, an earlier turn's steps), with the plan and the files changed so far: enough to carry on
+// without reading everything again.
+export function workLog(lines, turn) {
+  const plan = turn.plan?.length ? `\nPlan:\n${turn.plan.map((s) => `- [${s.status}] ${s.title}`).join('\n')}` : '';
+  const files = turn.changes?.length ? `\nFiles changed so far: ${[...new Set(turn.changes.map((c) => `${c.kind} ${c.path}`))].join(', ')}` : '';
+  const recent = lines.slice(-80);
+  return `[Work log: you already did these steps in this task (older ones condensed). Don't redo them; files you changed are saved as you left them.${plan}${files}\nSteps:\n${lines.length > recent.length ? `- (${lines.length - recent.length} earlier steps)\n` : ''}${recent.join('\n')}]`;
 }
 
 // A few words about a successful result, shown beside the step.

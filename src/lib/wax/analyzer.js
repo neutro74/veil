@@ -43,7 +43,9 @@ let ready = null;
 // Resolves once Roblox's definitions are loaded (about two seconds the first time).
 export const start = () => call('ready');
 
-export const check = (code, strict) => call('check', { code, strict });
+// project: lib/wax/bundle.js projectData(), so requires of project files get their real types.
+export const check = (code, strict, project) => call('check', { code, strict, project });
+export const checkProject = (project, paths, strict) => call('checkProject', { project, paths, strict });
 export const complete = (code, line, column) => call('complete', { code, line, column });
 export const hover = (code, line, column) => call('hover', { code, line, column });
 export const format = (code, opts = {}) => call('format', { code, ...opts });

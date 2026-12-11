@@ -10,7 +10,7 @@
   $effect(() => input?.focus());
 </script>
 
-<div class="ask" style:top="{Math.max(8, at.top - 46)}px" transition:fly={{ y: 6, duration: 160 }}>
+<div class="ask" style:top="{Math.max(8, at.top - 46)}px" transition:fly|global={{ y: 6, duration: 160 }}>
   <Sparkles size={14} />
   <input
     bind:this={input}

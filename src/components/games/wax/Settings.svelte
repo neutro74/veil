@@ -25,7 +25,7 @@
 
 <svelte:window onkeydowncapture={record} />
 
-<div class="settings" in:fade={{ duration: 160 }}>
+<div class="settings" in:fade|global={{ duration: 180 }} out:fade|global={{ duration: 140 }}>
   <header>
     <button class="back" onclick={onclose} aria-label="Back"><ArrowLeft size={15} /></button>
     <b>Settings</b>
