@@ -11015,7 +11015,7 @@ index 0000000..1031e87
 +	);
 +}
 diff --git a/src/player/boot.js b/src/player/boot.js
-index 09123e8..9dab12e 100644
+index 09123e8..3d15999 100644
 --- a/src/player/boot.js
 +++ b/src/player/boot.js
 @@ -3,9 +3,10 @@
@@ -11260,7 +11260,7 @@ index 09123e8..9dab12e 100644
  function checkRequirements() {
  	if (typeof WebAssembly !== "object" || typeof SharedArrayBuffer !== "function") {
  		throw Object.assign(new Error("This browser lacks WebAssembly threads."), { title: "Browser not supported" });
-@@ -295,23 +423,90 @@ function checkRequirements() {
+@@ -295,23 +423,109 @@ function checkRequirements() {
  	}
  }
  
@@ -11274,8 +11274,27 @@ index 09123e8..9dab12e 100644
 +	return /swiftshader|llvmpipe|lavapipe|software|microsoft basic/i.test(`${i.vendor} ${i.architecture} ${i.device} ${i.description}`);
 +}
 +
++// Under some GPU setups (an NVIDIA laptop GPU through PRIME offload, measured 2026-12-11) Chrome gives no WebGL 2
++// context when asked for "high-performance", which the engine always asks for: the game then ran, with sound, and
++// drew nothing. Ask once more without the preference. Installed on the page and in every engine worker.
++function installGlFallback(g) {
++	for (const C of [g.HTMLCanvasElement, g.OffscreenCanvas]) {
++		if (!C || C.prototype.__veilGlFallback) continue;
++		const real = C.prototype.getContext;
++		C.prototype.getContext = function (type, opts) {
++			const ctx = real.call(this, type, opts);
++			if (ctx || (type !== "webgl2" && type !== "webgl") || !opts || opts.powerPreference !== "high-performance") return ctx;
++			return real.call(this, type, { ...opts, powerPreference: "default" });
++		};
++		C.prototype.__veilGlFallback = true;
++	}
++}
++installGlFallback(globalThis);
++
++// Asks the way the engine does ("high-performance"; installGlFallback retries without it), so this probe and the
++// engine agree on whether WebGL 2 is there.
 +function webglRenderer() {
-+	const gl = document.createElement("canvas").getContext("webgl2");
++	const gl = document.createElement("canvas").getContext("webgl2", { powerPreference: "high-performance" });
 +	if (!gl) return null;
 +	const dbg = gl.getExtension("WEBGL_debug_renderer_info");
 +	return String((dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "WebGL 2");
@@ -11361,7 +11380,7 @@ index 09123e8..9dab12e 100644
  }
  
  function startNetWorker(options) {
-@@ -330,7 +525,19 @@ function startNetWorker(options) {
+@@ -330,7 +544,19 @@ function startNetWorker(options) {
  		worker.postMessage({ type: "port" }, [ch.port1]);
  		return ch.port2;
  	};
@@ -11382,7 +11401,7 @@ index 09123e8..9dab12e 100644
  	navigator.serviceWorker.addEventListener("message", (e) => {
  		if (e.data?.type === "webblox:need-bridge") giveBridge();
  	});
-@@ -366,7 +573,7 @@ function startNetWorker(options) {
+@@ -366,7 +592,7 @@ function startNetWorker(options) {
  
  function wispProblem(err, wispUrl) {
  	return Object.assign(
@@ -11391,7 +11410,7 @@ index 09123e8..9dab12e 100644
  		{ title: "Connection failed" },
  	);
  }
-@@ -401,6 +608,7 @@ function startTunnelWorker(options) {
+@@ -401,6 +627,7 @@ function startTunnelWorker(options) {
  }
  
  async function main() {
@@ -11399,7 +11418,7 @@ index 09123e8..9dab12e 100644
  	installWebTransportShim(window, { client: () => pageClientId });
  	installExitHooks();
  	installDiagnostics();
-@@ -409,6 +617,9 @@ async function main() {
+@@ -409,6 +636,9 @@ async function main() {
  	let placeId = params.get("placeId");
  	let gameId = params.get("gameId");
  	const followUserId = params.get("followUserId");
@@ -11409,7 +11428,7 @@ index 09123e8..9dab12e 100644
  	if (!placeId && !followUserId) {
  		location.replace(APP_BASE.href);
  		return;
-@@ -416,31 +627,140 @@ async function main() {
+@@ -416,31 +646,140 @@ async function main() {
  
  	if (!(await ensureIsolated())) return;
  	checkRequirements();
@@ -11552,7 +11571,7 @@ index 09123e8..9dab12e 100644
  		client: pageClientId,
  		origin: location.origin,
  	});
-@@ -448,10 +768,11 @@ async function main() {
+@@ -448,10 +787,11 @@ async function main() {
  	setStatus("Connecting…");
  	const net = startNetWorker({
  		wispUrl: settings.wispUrl,
@@ -11565,7 +11584,7 @@ index 09123e8..9dab12e 100644
  	});
  	await net.ready;
  
-@@ -471,7 +792,7 @@ async function main() {
+@@ -471,7 +811,7 @@ async function main() {
  		back.searchParams.set("return", location.href);
  		await prompt(
  			"You're not signed in. Roblox needs an account to join games (without one, joining fails with error 524).",
@@ -11574,7 +11593,7 @@ index 09123e8..9dab12e 100644
  			{ label: "Try anyway" },
  		);
  	}
-@@ -492,6 +813,13 @@ async function main() {
+@@ -492,6 +832,13 @@ async function main() {
  	url.search = "";
  	url.searchParams.set("placeId", placeId);
  	if (gameId) url.searchParams.set("gameId", gameId);
@@ -11756,10 +11775,37 @@ index ab939b6..f58ba99 100644
  .btn.ghost {
  	margin-top: 10px;
 diff --git a/src/player/sw.js b/src/player/sw.js
-index 154fed5..6d1f4a7 100644
+index 154fed5..cfc8fc7 100644
 --- a/src/player/sw.js
 +++ b/src/player/sw.js
-@@ -26,6 +26,48 @@ const ORIGIN = self.location.origin;
+@@ -17,15 +17,74 @@ import { installWebTransportDiag } from "../js/lib/wt-diag.js";
+ // stand-in that routes game connections (told which page the thread belongs to), then the
+ // recorder that puts WebTransport attempts in the player's diagnostics.
+ const SHIM_URL = new URL("wt-shim.js", self.registration.scope).href;
++// Under some GPU setups (an NVIDIA laptop GPU through PRIME offload, measured 2026-12-11) Chrome gives no WebGL 2
++// context when asked for "high-performance", which the engine always asks for: the game then ran, with sound, and
++// drew nothing. Ask once more without the preference. Installed on the page and in every engine worker.
++function installGlFallback(g) {
++	for (const C of [g.HTMLCanvasElement, g.OffscreenCanvas]) {
++		if (!C || C.prototype.__veilGlFallback) continue;
++		const real = C.prototype.getContext;
++		C.prototype.getContext = function (type, opts) {
++			const ctx = real.call(this, type, opts);
++			if (ctx || (type !== "webgl2" && type !== "webgl") || !opts || opts.powerPreference !== "high-performance") return ctx;
++			return real.call(this, type, { ...opts, powerPreference: "default" });
++		};
++		C.prototype.__veilGlFallback = true;
++	}
++}
++
+ const workerPrelude = (clientId) =>
+ 	`;self.__webbloxClient=${JSON.stringify(clientId || "")};try{importScripts(${JSON.stringify(SHIM_URL)})}catch(e){console.warn("[webblox] WebTransport stand-in failed to load:",e)}\n` +
+-	`;try{(${installWebTransportDiag.toString()})(self)}catch(e){}\n`;
++	`;try{(${installWebTransportDiag.toString()})(self)}catch(e){}\n` +
++	`;try{(${installGlFallback.toString()})(self)}catch(e){}\n`;
+ 
+ const SCOPE = new URL(self.registration.scope);
+ const ORIGIN = self.location.origin;
  const ENGINE_CACHE_PREFIX = "webblox-engine-";
  const NULL_BODY = new Set([101, 103, 204, 205, 304]);
  
@@ -11808,7 +11854,7 @@ index 154fed5..6d1f4a7 100644
  self.addEventListener("install", () => self.skipWaiting());
  self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
  
-@@ -35,7 +77,7 @@ function engineConfig() {
+@@ -35,7 +94,7 @@ function engineConfig() {
  		engineConfigPromise = fetch(new URL("engine.json", SCOPE), { cache: "no-cache" })
  			.then((r) => (r.ok ? r.json() : null))
  			.then((cfg) => {
@@ -11817,7 +11863,7 @@ index 154fed5..6d1f4a7 100644
  				return cfg;
  			})
  			.catch(() => null);
-@@ -46,9 +88,42 @@ function engineConfig() {
+@@ -46,9 +105,42 @@ function engineConfig() {
  	return engineConfigPromise;
  }
  
@@ -11862,7 +11908,7 @@ index 154fed5..6d1f4a7 100644
  	}
  }
  
-@@ -77,6 +152,10 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
+@@ -77,6 +169,10 @@ function isolate(res, { method = "GET", extra = {} } = {}) {
  	headers.delete("content-length");
  	headers.set("Cross-Origin-Opener-Policy", "same-origin");
  	headers.set("Cross-Origin-Embedder-Policy", "require-corp");
@@ -11873,7 +11919,7 @@ index 154fed5..6d1f4a7 100644
  	headers.set("Cross-Origin-Resource-Policy", "same-origin");
  	for (const [k, v] of Object.entries(extra)) headers.set(k, v);
  	const body = method === "HEAD" || NULL_BODY.has(res.status) ? null : res.body;
-@@ -90,7 +169,7 @@ async function sameOrigin(event, url) {
+@@ -90,7 +186,7 @@ async function sameOrigin(event, url) {
  	const href = url.href.split("#")[0];
  	if (!enginePrefix || !href.startsWith(enginePrefix)) {
  		try {
@@ -11882,7 +11928,7 @@ index 154fed5..6d1f4a7 100644
  		} catch {
  			return Response.error();
  		}
-@@ -104,7 +183,38 @@ async function sameOrigin(event, url) {
+@@ -104,7 +200,38 @@ async function sameOrigin(event, url) {
  		if (cfg.wasmSize) extra["Content-Length"] = String(cfg.wasmSize);
  	}
  	try {
@@ -11921,7 +11967,7 @@ index 154fed5..6d1f4a7 100644
  		if (rel === "WebClient.js" && req.destination === "worker" && res.ok) {
  			res = new Response(workerPrelude(event.clientId) + (await res.text()), {
  				status: 200,
-@@ -120,9 +230,9 @@ async function sameOrigin(event, url) {
+@@ -120,9 +247,9 @@ async function sameOrigin(event, url) {
  
  // Engine files never change within a version, so they are cached by version, which also
  // keeps the ~100 MB WebClient.wasm out of the HTTP cache's size limits.
@@ -11933,7 +11979,7 @@ index 154fed5..6d1f4a7 100644
  	if (hit) return hit;
  	let res;
  	if (cfg.mode === "cdn" && !rel.startsWith("flags/")) {
-@@ -133,9 +243,9 @@ async function engineFile(event, cfg, rel, href) {
+@@ -133,9 +260,9 @@ async function engineFile(event, cfg, rel, href) {
  			headers: { "Content-Type": "application/wasm" },
  		});
  	} else {
@@ -11945,7 +11991,7 @@ index 154fed5..6d1f4a7 100644
  		const copy = new Response(res.clone().body, {
  			status: 200,
  			headers: { "Content-Type": res.headers.get("Content-Type") || "application/octet-stream" },
-@@ -145,9 +255,40 @@ async function engineFile(event, cfg, rel, href) {
+@@ -145,9 +272,40 @@ async function engineFile(event, cfg, rel, href) {
  	return res;
  }
  
@@ -11987,7 +12033,7 @@ index 154fed5..6d1f4a7 100644
  	let index = 0;
  	let reader = null;
  	return new ReadableStream({
-@@ -238,6 +379,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
+@@ -238,6 +396,27 @@ function syntheticResponse({ status, statusText, headers, body }, method) {
  	return new Response(nullBody ? null : body, { status: code, statusText: statusText || "", headers: out });
  }
  
@@ -12015,7 +12061,7 @@ index 154fed5..6d1f4a7 100644
  // rbxcdn content is public; when the browser can reach it directly with CORS, that is
  // cheaper than tunnelling it. Hosts that fail are sent through Wisp for a while.
  const directFailed = new Map();
-@@ -262,6 +424,8 @@ async function proxied(event, url) {
+@@ -262,6 +441,8 @@ async function proxied(event, url) {
  	const req = event.request;
  	try {
  		if (isRbxCdnHost(url.hostname) && (req.method === "GET" || req.method === "HEAD")) {
@@ -12024,7 +12070,7 @@ index 154fed5..6d1f4a7 100644
  			const direct = await tryDirect(req, url);
  			if (direct) return direct;
  		}
-@@ -288,7 +452,11 @@ let nextId = 1;
+@@ -288,7 +469,11 @@ let nextId = 1;
  
  self.addEventListener("message", (event) => {
  	const data = event.data;
