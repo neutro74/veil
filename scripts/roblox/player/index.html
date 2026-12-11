@@ -213,6 +213,23 @@
     }
     reply(id, { StatusCode: 404, Body: 'unsupported op ' + op, Headers: {} });
   }
+  // Auto can pick WebGPU, but this engine's WebGPU renderer can fail (Mode 4/RenderView NULL) or
+  // hang. If the page was opened with renderer=webgpu, fall back to WebGL instead of a black screen.
+  function gpuFallback() {
+    try {
+      var u = new URL(location.href);
+      if (u.searchParams.get('renderer') !== 'webgpu') return;
+      u.searchParams.set('renderer', 'webgl');
+      location.replace(u.href);
+    } catch (e) {}
+  }
+  function gpuWatch(line) {
+    if (line.indexOf('WAXBOOT') >= 0) window.__waxBooted = true;
+    if (line.indexOf('Mode 4 failed') >= 0 || line.indexOf('WebGPU browser device was not initialized') >= 0 || line.indexOf('RenderView is NULL') >= 0) gpuFallback();
+  }
+  setTimeout(function () {
+    try { if (new URL(location.href).searchParams.get('renderer') === 'webgpu' && !window.__waxBooted) gpuFallback(); } catch (e) {}
+  }, 15000);
   function localLine(line) {
     // The bootstrap logs WAXBOOT once it is running and its TextBox has focus: that is the moment
     // the executor flag can be delivered, so the TextBox is released immediately when it is off.
@@ -263,6 +280,7 @@
       last = seq;
       window.__waxSeen.lines += lines.length; window.__waxSeen.seq = seq;
       if (!lines.length) return;
+      for (var g = 0; g < lines.length; g++) gpuWatch(lines[g]);
       if (embedded) window.parent.postMessage({ __wax: 'lines', lines: lines }, '*');
       else for (var j = 0; j < lines.length; j++) localLine(lines[j]);
     } catch (e) {}

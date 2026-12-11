@@ -260,7 +260,10 @@
     try {
       const level = /\bError\b|\bCritical\b/.test(line) ? 'error' : /\bWarning\b/.test(line) ? 'warn' : 'info';
       const source = /\bWAX[A-Z0-9_]*\b/.test(line) ? 'wax' : 'roblox';
-      pushLog(line, level, source);
+      // Drop the engine's per-line prefix ("[6] 2026-…Z,34.34,1e12f10,6,Error [FLog::CreatorError] "): the
+      // console has its own time column, and without the timestamp a message repeated every frame folds into one line.
+      const text = line.replace(/^\[\d+\]\s+\d{4}-\d\d-\d\dT[\d:.]+Z,[\d.]+,[0-9a-f]+,\d+,(?:\w+\s+)?(?:\[FLog::\w+\]\s*)?/, '');
+      pushLog(text, level, source);
     } catch {}
   }
   // The engine's Lua runs on a pthread worker, so its logs never reach the page console. The WaX engine's
@@ -506,7 +509,7 @@
   {#if game}
     <div class="game" bind:this={stage} transition:fade={{ duration: 280, easing: cubicOut }}>
       {#if game.src}
-        <iframe use:watchKeys src={game.src} title={game.name} allow="fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; pointer-lock; keyboard-map" allowfullscreen></iframe>
+        <iframe use:watchKeys src={game.src} title={game.name} allow="fullscreen; gamepad; autoplay; microphone; clipboard-read; clipboard-write; cross-origin-isolated; screen-wake-lock; keyboard-map"></iframe>
       {/if}
       {#if !game.ready}
         <div class="loader" out:fade={{ duration: 420 }}>

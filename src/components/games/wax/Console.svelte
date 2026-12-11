@@ -5,7 +5,7 @@
   // put while you're reading further up.
   import { tick, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { waxLog, clear, sample, asText, push } from '../../../lib/wax/log.svelte.js';
+  import { waxLog, tally, compact, clear, sample, asText, push } from '../../../lib/wax/log.svelte.js';
   import { spy, clearSpy, spyText } from '../../../lib/wax/tools.svelte.js';
   import Spy from './Spy.svelte';
   import { waxRequest } from '../../../lib/wax/exec.js';
@@ -31,7 +31,7 @@
   const isSpy = $derived(current.id === 'spy');
   const lines = $derived(isSpy ? [] : waxLog[current.id]);
   const size = (id) => (id === 'spy' ? spy.calls.length : waxLog[id].length);
-  const count = (id, level) => (id === 'spy' ? 0 : waxLog[id].filter((l) => l.level === level).length);
+  const count = (id, level) => tally[id]?.[level] ?? 0;
   const errors = $derived(count(current.id, 'error'));
   const warnings = $derived(count(current.id, 'warn'));
 
@@ -231,14 +231,14 @@
           onkeydown={tabKey}
         >
           {t.label}
-          {#if n}<span class="count" transition:grow={{ duration: 180 }}>{n}</span>{/if}
+          {#if n}<span class="count" title={String(n)} transition:grow={{ duration: 180 }}>{compact(n)}</span>{/if}
           {#if t.id !== current.id && count(t.id, 'error')}<span class="dot" title="Has errors" transition:fade={{ duration: 160 }}></span>{/if}
         </button>
       {/each}
     </div>
     <button class="fill" onclick={() => (open = !open)} aria-hidden="true" tabindex="-1">
-      {#if errors}<span class="tally err" transition:grow={{ duration: 200 }}><CircleX size={12} /> {errors}</span>{/if}
-      {#if warnings}<span class="tally warn" transition:grow={{ duration: 200 }}><TriangleAlert size={12} /> {warnings}</span>{/if}
+      {#if errors}<span class="tally err" transition:grow={{ duration: 200 }}><CircleX size={12} /> {compact(errors)}</span>{/if}
+      {#if warnings}<span class="tally warn" transition:grow={{ duration: 200 }}><TriangleAlert size={12} /> {compact(warnings)}</span>{/if}
     </button>
     {#if open}
       <div class="acts" transition:grow={{ duration: 220 }}>
@@ -259,6 +259,7 @@
             <div class="line {l.level}" in:fade={{ duration: 180 }}>
               <span class="time">{l.time}</span>
               <span class="text">{l.text}</span>
+              {#if l.repeat > 1}<span class="rep" title="Repeated {l.repeat} times">×{compact(l.repeat)}</span>{/if}
             </div>
           {:else}
             {#key current.id}
@@ -354,10 +355,18 @@
   .open .toggle {
     color: var(--text);
   }
+  /* The tab strip is what gives way when the bar is narrow (it scrolls sideways); the error/warning tallies
+     beside it never shrink, so they can't slide under the Copy/Clear buttons. */
   .tabs {
     display: flex;
     gap: 2px;
     min-width: 0;
+    flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
   .tab {
     position: relative;
@@ -399,8 +408,8 @@
     background: #ff7b7b;
   }
   .fill {
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 auto;
+    min-width: max-content;
     align-self: stretch;
     display: flex;
     align-items: center;
@@ -415,12 +424,18 @@
     color: var(--faint);
     font-size: 10.5px;
     line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    min-width: 2.4em;
+    text-align: center;
   }
   .tally {
     display: flex;
     align-items: center;
     gap: 3px;
+    flex: none;
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .tally.err {
     color: #ff7b7b;
@@ -495,6 +510,24 @@
     min-width: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .rep {
+    flex: none;
+    align-self: flex-start;
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: var(--surface2);
+    color: var(--faint);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .line.error .rep {
+    color: #ff7b7b;
+  }
+  .line.warn .rep {
+    color: #ffb86b;
   }
   .line.info .text {
     color: var(--faint);
@@ -608,8 +641,12 @@
     font-size: 11.5px;
     box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.6);
   }
-  @container (max-width: 440px) {
-    .label,
+  @container (max-width: 600px) {
+    .label {
+      display: none;
+    }
+  }
+  @container (max-width: 480px) {
     .count {
       display: none;
     }

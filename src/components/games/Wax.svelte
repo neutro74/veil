@@ -34,7 +34,7 @@
   import Actors from './wax/Actors.svelte';
   import './wax/pane.css';
   import VeilbloxMark from './VeilbloxMark.svelte';
-  import { Play, Plus, X, Sparkles, Settings2, PanelLeft, CircleX, TriangleAlert, CircleCheck, Wand2, LoaderCircle, FolderTree, Files as FilesIcon, FileText, ChevronRight, Undo2, Save, LocateFixed, Braces, Link, Type } from '@lucide/svelte';
+  import { Play, Plus, X, Sparkles, Settings2, PanelLeft, CircleX, TriangleAlert, CircleCheck, Wand2, LoaderCircle, FolderTree, Files as FilesIcon, FileText, ChevronRight, Undo2, Save, LocateFixed, Braces, Link, Type, Cpu } from '@lucide/svelte';
 
   let { onclose } = $props();
   onMount(() => {
