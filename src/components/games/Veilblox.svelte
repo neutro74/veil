@@ -38,16 +38,6 @@
   // engine's Module directly, and the frame's console carries the bootstrap's output back.
   let pendingQueries = new Map();
   let jobSeq = 0;
-  function playerWindow() {
-    try {
-      return stage?.querySelector('iframe')?.contentWindow ?? null;
-    } catch {
-      return null;
-    }
-  }
-  function playerModule() {
-    return playerWindow()?.Module ?? null;
-  }
   function gameFrame() {
     return stage?.querySelector('iframe') ?? null;
   }
@@ -275,34 +265,8 @@
   }
   // The engine's Lua runs on a pthread worker, so its logs never reach the page console. The WaX engine's
   // glue copies each log into a shared-memory ring at 0x60000000; poll it on the main thread via HEAPU8.
-  let ringSeq = 0;
-  let ringTimer = null;
-  function readRing() {
-    const M = playerModule();
-    if (!M?.HEAPU32 || !M?.HEAPU8) return;
-    const A = 0x60000000;
-    const u = M.HEAPU32;
-    const b = M.HEAPU8;
-    const seq = Atomics.load(u, A >> 2);
-    if (seq === ringSeq) return;
-    const w = Atomics.load(u, (A + 4) >> 2);
-    const diff = (seq - ringSeq) | 0;
-    const count = Math.min(diff > 0 ? diff : 4096, 4096);
-    for (let i = count - 1; i >= 0; i--) {
-      const idx = (w - 1 - i + 4096) % 4096;
-      const o = A + 16 + idx * 2048;
-      const n = Atomics.load(u, o >> 2);
-      if (n <= 0 || n >= 2044) continue;
-      try {
-        // TextDecoder rejects a view over a SharedArrayBuffer; copy it first.
-        processRingLine(new TextDecoder().decode(new Uint8Array(b.subarray(o + 4, o + 4 + n))));
-      } catch {}
-    }
-    ringSeq = seq;
-  }
-  function startRing() {
-    if (!ringTimer) ringTimer = setInterval(readRing, 100);
-  }
+  // The game frame relays its log ring by postMessage; it is cross-origin, so Module is unreachable.
+  function startRing() {}
   async function sendToGame(msg) {
     if (!gameFrame()) throw new Error('The game is still starting.');
     if (msg.type === 'runSource') {
