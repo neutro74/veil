@@ -256,7 +256,7 @@
     onGameLog(line);
     // Internal transport lines are consumed above (WAXR explorer replies, WAXQ query chunks,
     // WAXHTTP bridge calls); the console shows the reassembled results, not the wire traffic.
-    if (/\b(WAXRUN|WAXQ|WAXHTTP|WAXBOOT|WAXINIT|WAXINITWAIT|WAXLOAD|WAXERR|WAXORIG|WAXMT|WAXREMOTE)\b/.test(line)) return;
+    if (/\b(WAXRUN|WAXQ|WAXHTTP|WAXBOOT|WAXINIT|WAXINITWAIT|WAXLOAD|WAXERR|WAXORIG|WAXMT|WAXREMOTE|WAXCUR)\b/.test(line)) return;
     try {
       const level = /\bError\b|\bCritical\b/.test(line) ? 'error' : /\bWarning\b/.test(line) ? 'warn' : 'info';
       const source = /\bWAX[A-Z0-9_]*\b/.test(line) ? 'wax' : 'roblox';
