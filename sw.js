@@ -17,7 +17,7 @@ function load(...files) {
   }
   return true;
 }
-const hasUV = load('a/24c817c4fe.js', 'a/7f9c904b3b.js', 'a/bdaf47b5db.js');
+const hasUV = load('a/24c817c4fe.js', 'a/eea2ae48c9.js', 'a/bdaf47b5db.js');
 const hasScramjet = load('a/8053097259.js');
 
 // Ultraviolet starts its bare-mux client on construction, so it waits until a UV page is opened.
@@ -120,7 +120,7 @@ async function cacheFirst(request, produce) {
 const SJ_PREFIX = SCOPE + '~/q/';
 const encodeUrl = function (str) {
     if (!str) return str;
-    var k = '1Mp8qz1uXEu01BHN';
+    var k = '4UxwYy730lP2P-PC';
     var b = new TextEncoder().encode(String(str));
     var o = '';
     for (var i = 0; i < b.length; i++) o += String.fromCharCode(b[i] ^ k.charCodeAt(i % k.length));
@@ -128,7 +128,7 @@ const encodeUrl = function (str) {
   };
 const decodeUrl = function (str) {
     if (!str) return str;
-    var k = '1Mp8qz1uXEu01BHN';
+    var k = '4UxwYy730lP2P-PC';
     var parts = String(str).split('?');
     var s = decodeURIComponent(parts[0]).split('-').join('+').split('_').join('/');
     while (s.length % 4) s += '=';
