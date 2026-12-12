@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Veil (local test)
+GenericName=Local Veil test window
+Comment=Starts the local Veil + Wisp server, then opens one Veil window signed in as waxtest and the A5_O1 Roblox alt
+Exec=/usr/bin/node --disable-warning=ExperimentalWarning /home/davidc/shroud/tools/veil-test/launch.mjs
+Path=/home/davidc/shroud
+Icon=/home/davidc/shroud/brand/tile-dark.svg
+Terminal=false
+StartupNotify=true
+StartupWMClass=veil-test
+Categories=Development;
