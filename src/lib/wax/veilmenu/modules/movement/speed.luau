@@ -8,9 +8,9 @@ return Registry.define({
 	name = "Speed",
 	category = "Movement",
 	icon = "speedometer",
-	description = "Move faster. Boost works even where the game keeps resetting your walk speed.",
+	description = "Move faster. Boost and TP Walk work even where the game keeps resetting your walk speed.",
 	settings = {
-		{ id = "mode", kind = "choice", label = "Mode", default = "Boost", options = { "Boost", "WalkSpeed" } },
+		{ id = "mode", kind = "choice", label = "Mode", default = "Boost", options = { "Boost", "WalkSpeed", "TP Walk" } },
 		{ id = "speed", kind = "slider", label = "Speed", default = 40, min = 16, max = 200, step = 1, suffix = " studs/s" },
 	} :: { any },
 	info = function(self: any)
@@ -52,7 +52,17 @@ return Registry.define({
 			apply()
 			self.apply = apply
 			life:Give(RunService.Heartbeat:Connect(function(dt: number)
-				if self:Get("mode") ~= "Boost" then
+				local mode = self:Get("mode")
+				if mode == "TP Walk" then
+					-- Infinite Yield's tpwalk (MIT, (c) 2026 EdgeIY): move the whole character along your walk
+					-- direction each frame, on top of the game's own movement.
+					local move = humanoid.MoveDirection
+					if move.Magnitude > 0 then
+						character:TranslateBy(move * math.max(0, self:Get("speed") - humanoid.WalkSpeed) * dt)
+					end
+					return
+				end
+				if mode ~= "Boost" then
 					return
 				end
 				local root = util.root()

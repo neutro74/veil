@@ -1,5 +1,6 @@
 --!strict
--- The list of what's on, at the edge of the screen: longest first, sliding in and out as modules change.
+-- What's on: one panel at the edge of the screen with a small header and a row per module (its icon, name and a
+-- live detail). Rows slide in and out; the panel grows and shrinks around them, and hides when nothing is on.
 local RunService = game:GetService("RunService")
 
 local Registry = require("../../core/registry")
@@ -8,7 +9,9 @@ local kit = require("../../ui/kit")
 local anim = require("../../ui/anim")
 local hud = require("../../ui/hud")
 
-local ROW = 22
+local ROW = 24
+local HEAD = 26
+local PAD = 10
 
 return Registry.define({
 	name = "Module List",
@@ -16,95 +19,108 @@ return Registry.define({
 	icon = "list-bulleted",
 	persist = true,
 	default = true,
-	description = "Show what's on at the edge of the screen.",
+	description = "A panel at the edge of the screen showing what's on.",
 	settings = {
 		{ id = "side", kind = "choice", label = "Side", default = "Right", options = { "Right", "Left" } },
 		{ id = "info", kind = "toggle", label = "Show details", default = true },
-		{ id = "background", kind = "toggle", label = "Background", default = true },
-		{ id = "bar", kind = "toggle", label = "Accent bar", default = true },
+		{ id = "icons", kind = "toggle", label = "Show icons", default = true },
+		{ id = "header", kind = "toggle", label = "Header", default = true },
 	} :: { any },
 	enable = function(self: any, maid: any)
-		local holder = maid:Give(kit.new("Frame", {
-			Name = "ModuleList",
-			BackgroundTransparency = 1,
-			Size = UDim2.new(0, 400, 1, 0),
+		local panel = maid:Give(kit.new("Frame", {
+			Name = "ActiveModules",
+			Size = UDim2.fromOffset(160, HEAD),
+			BackgroundColor3 = Theme.bg,
+			BackgroundTransparency = 0.12,
+			ClipsDescendants = true,
+			Visible = false,
 			Parent = hud.screen,
-		}))
+		}, { kit.corner(12), kit.stroke() }))
+		local header = kit.new("Frame", {
+			Name = "Header",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, HEAD),
+			Parent = panel,
+		})
+		kit.new("TextLabel", {
+			Position = UDim2.fromOffset(PAD + 2, 4),
+			Size = UDim2.new(1, -PAD * 2, 0, HEAD - 4),
+			Text = "ACTIVE",
+			TextSize = 10.5,
+			TextColor3 = Theme.faint,
+			FontFace = Theme.fonts.semibold,
+			Parent = header,
+		})
+		local count = kit.new("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -PAD - 2, 0, 4),
+			Size = UDim2.new(0, 40, 0, HEAD - 4),
+			Text = "0",
+			TextSize = 10.5,
+			TextColor3 = Theme.faint,
+			FontFace = Theme.fonts.mono,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Parent = header,
+		})
+
 		local rows: { [any]: any } = {}
+		local shown = false
+
+		local function top(): number
+			return if self:Get("header") then HEAD else PAD - 4
+		end
 
 		local function place()
 			local right = self:Get("side") == "Right"
-			holder.AnchorPoint = Vector2.new(if right then 1 else 0, 0)
-			holder.Position = if right then UDim2.new(1, -12, 0, 12) else UDim2.new(0, 12, 0, 60)
-		end
-
-		local function textFor(m: any): (string, string?)
-			local info = if self:Get("info") then m:Info() else nil
-			return m.name, info
+			panel.AnchorPoint = Vector2.new(if right then 1 else 0, 0)
+			-- Below the top strip where Roblox and most games put their own bars.
+			panel.Position = if right then UDim2.new(1, -12, 0, 60) else UDim2.new(0, 16, 0, 64)
+			header.Visible = self:Get("header")
 		end
 
 		local function makeRow(m: any): any
-			local right = self:Get("side") == "Right"
 			local frame = kit.new("Frame", {
 				Name = m.name,
-				AnchorPoint = Vector2.new(if right then 1 else 0, 0),
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, ROW),
-				BackgroundColor3 = Theme.bg,
-				BackgroundTransparency = if self:Get("background") then 0.3 else 1,
-				Parent = holder,
-			})
-			-- The text sits in its own row so the accent bar can hug the outer edge.
-			local content = kit.new("Frame", {
-				Name = "Content",
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, ROW),
 				BackgroundTransparency = 1,
-				Parent = frame,
-			}, { kit.pad(if right then 9 else 12, if right then 12 else 9, 0, 0), kit.list(5, true, nil, Enum.VerticalAlignment.Center) })
+				Size = UDim2.new(1, 0, 0, ROW),
+				Position = UDim2.fromOffset(16, top() + 4),
+				Parent = panel,
+			})
+			local icon = kit.icon(frame, m.icon or "cube", 15, Theme.muted)
+			icon.AnchorPoint = Vector2.new(0, 0.5)
+			icon.Position = UDim2.new(0, PAD, 0.5, 0)
 			local name = kit.new("TextLabel", {
-				LayoutOrder = 1,
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, ROW),
+				Name = "Name",
+				Size = UDim2.new(1, 0, 1, 0),
+				Text = m.name,
 				TextSize = 13,
 				FontFace = Theme.fonts.medium,
-				Parent = content,
-			})
-			local info = kit.new("TextLabel", {
-				LayoutOrder = 2,
-				AutomaticSize = Enum.AutomaticSize.X,
-				Size = UDim2.fromOffset(0, ROW),
-				TextSize = 12,
-				TextColor3 = Theme.muted,
-				FontFace = Theme.fonts.regular,
-				Parent = content,
-			})
-			local bar = kit.new("Frame", {
-				Name = "Bar",
-				AnchorPoint = Vector2.new(if right then 1 else 0, 0),
-				Position = UDim2.fromScale(if right then 1 else 0, 0),
-				Size = UDim2.new(0, 2, 1, 0),
-				Accent = "BackgroundColor3",
-				Visible = self:Get("bar"),
 				Parent = frame,
 			})
-			bar:SetAttribute("Bar", true)
-			local row = { module = m, frame = frame, name = name, info = info, bar = bar, leaving = false, width = 0 }
-			local function render()
-				local n, extra = textFor(m)
-				name.Text = n
-				info.Text = extra or ""
-				info.Visible = extra ~= nil and extra ~= ""
-				row.width = kit.textWidth(n, 13) + (if info.Visible then kit.textWidth(info.Text, 12) + 5 else 0)
+			local info = kit.new("TextLabel", {
+				Name = "Info",
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -PAD, 0, 0),
+				Size = UDim2.new(0, 80, 1, 0),
+				TextSize = 11.5,
+				TextColor3 = Theme.faint,
+				FontFace = Theme.fonts.mono,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Parent = frame,
+			})
+			local row = { module = m, frame = frame, icon = icon, name = name, info = info, leaving = false, width = 0 }
+			function row.render()
+				local detail = if self:Get("info") then m:Info() else nil
+				info.Text = detail or ""
+				info.Visible = detail ~= nil and detail ~= ""
+				icon.Visible = self:Get("icons")
+				local left = if self:Get("icons") then PAD + 22 else PAD + 2
+				name.Position = UDim2.fromOffset(left, 0)
+				local nameWidth = kit.textWidth(m.name, 13)
+				local infoWidth = if info.Visible then kit.textWidth(info.Text, 11.5) + 14 else 0
+				row.width = left + nameWidth + infoWidth + PAD + 2
 			end
-			row.render = render
-			render()
-			-- Slide in from the edge, at the bottom of the list.
-			local count = 0
-			for _ in rows do
-				count += 1
-			end
-			frame.Position = UDim2.new(if right then 1 else 0, if right then 60 else -60, 0, count * ROW)
+			row.render()
 			anim.hide(frame)
 			return row
 		end
@@ -117,15 +133,37 @@ return Registry.define({
 				end
 			end
 			table.sort(list, function(a, b)
-				if math.abs(a.width - b.width) > 0.5 then
-					return a.width > b.width
-				end
 				return a.module.name < b.module.name
 			end)
-			local edge = if self:Get("side") == "Right" then 1 else 0
+			count.Text = tostring(#list)
+			if #list == 0 then
+				if shown then
+					shown = false
+					anim.fade(panel, false, anim.ease())
+					task.delay(0.26, function()
+						if not shown then
+							panel.Visible = false
+						end
+					end)
+				end
+				return
+			end
+			local width = 150
+			for _, row in list do
+				width = math.max(width, row.width)
+			end
+			local height = top() + #list * ROW + 6
+			if not shown then
+				shown = true
+				panel.Visible = true
+				panel.Size = UDim2.fromOffset(width, height)
+				anim.hide(panel)
+				anim.fade(panel, true, anim.ease())
+			else
+				anim.to(panel, { Size = UDim2.fromOffset(width, height) }, anim.slow())
+			end
 			for i, row in list do
-				local goal = UDim2.new(edge, 0, 0, (i - 1) * ROW)
-				anim.to(row.frame, { Position = goal }, anim.slow())
+				anim.to(row.frame, { Position = UDim2.fromOffset(0, top() + (i - 1) * ROW) }, anim.slow())
 				anim.fade(row.frame, true, anim.ease())
 			end
 		end
@@ -141,9 +179,8 @@ return Registry.define({
 					rows[m] = makeRow(m)
 				elseif not wanted and row and not row.leaving then
 					row.leaving = true
-					local right = self:Get("side") == "Right"
 					anim.fade(row.frame, false, anim.fast())
-					anim.to(row.frame, { Position = row.frame.Position + UDim2.fromOffset(if right then 60 else -60, 0) }, anim.ease())
+					anim.to(row.frame, { Position = row.frame.Position + UDim2.fromOffset(16, 0) }, anim.ease())
 					task.delay(0.25, function()
 						if rows[m] == row then
 							rows[m] = nil
@@ -157,15 +194,13 @@ return Registry.define({
 			layout()
 		end
 
-		local function rebuild()
-			for m, row in rows do
-				row.frame:Destroy()
-				rows[m] = nil
-			end
+		self.refresh = function()
 			place()
-			sync()
+			for _, row in rows do
+				row.render()
+			end
+			layout()
 		end
-		self.rebuild = rebuild
 		place()
 		sync()
 		maid:Give(Registry.Changed:Connect(function(_m, what)
@@ -173,32 +208,30 @@ return Registry.define({
 				sync()
 			end
 		end))
-		maid:Give(Theme.Changed:Connect(sync))
 		-- Details that change by themselves (player counts, freecam speed).
 		local elapsed = 0
 		maid:Give(RunService.Heartbeat:Connect(function(dt: number)
 			elapsed += dt
-			if elapsed >= 1 then
-				elapsed = 0
-				local before = {}
-				for m, row in rows do
-					before[m] = row.info.Text
-					if not row.leaving then
-						row.render()
-					end
+			if elapsed < 1 then
+				return
+			end
+			elapsed = 0
+			local changed = false
+			for _, row in rows do
+				if not row.leaving then
+					local before = row.info.Text
+					row.render()
+					changed = changed or row.info.Text ~= before
 				end
-				for m, row in rows do
-					if before[m] ~= row.info.Text then
-						layout()
-						break
-					end
-				end
+			end
+			if changed then
+				layout()
 			end
 		end))
 	end,
 	changed = function(self: any, _id: any, _value: any)
-		if self.rebuild then
-			self.rebuild()
+		if self.refresh then
+			self.refresh()
 		end
 	end,
 })

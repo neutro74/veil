@@ -1,18 +1,15 @@
 --!strict
+-- Everyone in the server: watch them (the eye) or go to them (the arrow), from one list.
 local Players = game:GetService("Players")
 
 local Registry = require("../../core/registry")
 local util = require("../../core/util")
 
-local function target(self: any): Player?
-	local name = self:Get("target")
-	return if name ~= "" then Players:FindFirstChild(name) :: Player? else nil
-end
-
 local function spectate(self: any)
 	local camera = util.camera()
-	local who = target(self)
-	local humanoid = if self:Get("spectate") and who then util.humanoid(who) else nil
+	local name = self:Get("target")
+	local who = if self:Get("spectate") and name ~= "" then Players:FindFirstChild(name) :: Player? else nil
+	local humanoid = if who then util.humanoid(who) else nil
 	camera.CameraSubject = humanoid or util.humanoid() or camera.CameraSubject
 end
 
@@ -21,39 +18,53 @@ return Registry.define({
 	category = "Player",
 	icon = "two-people",
 	toggleable = false,
-	description = "Watch another player, or go to them.",
+	description = "Everyone in the server. Watch someone, or go to them.",
 	settings = {
-		{ id = "target", kind = "players", label = "Player", default = "" },
-		{ id = "spectate", kind = "toggle", label = "Spectate", default = false },
 		{
-			id = "goto",
-			kind = "action",
-			label = "Go to them",
-			default = false,
-			run = function(self: any)
-				local who = target(self)
-				local root = if who then util.root(who) else nil
-				if not root then
-					Registry.notify("Players", "Pick a player who's in the game first.", "bad")
-					return
-				end
-				util.teleport(root.CFrame * CFrame.new(0, 0, 4))
-			end,
+			id = "target",
+			kind = "playerlist",
+			label = "Players",
+			default = "",
+			watch = { "spectate" },
+			buttons = ({
+				{
+					icon = "eye",
+					hint = "Watch",
+					active = function(self: any, name: string): boolean
+						return self:Get("spectate") and self:Get("target") == name
+					end,
+					run = function(self: any, name: string)
+						if self:Get("spectate") and self:Get("target") == name then
+							self:Set("spectate", false)
+						else
+							self:Set("target", name)
+							self:Set("spectate", true)
+						end
+					end,
+				},
+				{
+					icon = "person-teleport",
+					hint = "Go to",
+					run = function(self: any, name: string)
+						local who = Players:FindFirstChild(name) :: Player?
+						local root = if who then util.root(who) else nil
+						if not root then
+							Registry.notify("Players", "They haven't spawned yet.", "bad")
+							return
+						end
+						util.teleport(root.CFrame * CFrame.new(0, 0, 4))
+					end,
+				},
+			} :: { any }),
 		},
-		{
-			id = "stop",
-			kind = "action",
-			label = "Stop watching",
-			default = false,
-			run = function(self: any)
-				self:Set("spectate", false)
-			end,
-		},
+		{ id = "spectate", kind = "hidden", label = "Spectating", default = false },
 	} :: { any },
 	info = function(self: any)
 		return if self:Get("spectate") and self:Get("target") ~= "" then self:Get("target") else nil
 	end,
 	enable = function(self: any, maid: any)
+		-- Never start out watching someone from an old session.
+		self.values.spectate = false
 		-- The watched player respawning or leaving.
 		util.eachCharacter(maid, function(who, _character, _life)
 			if self:Get("spectate") and who.Name == self:Get("target") then

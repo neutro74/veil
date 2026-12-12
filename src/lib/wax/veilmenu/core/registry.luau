@@ -6,7 +6,7 @@ local Maid = require("./maid")
 
 export type Setting = {
 	id: string,
-	kind: string, -- "toggle" | "slider" | "choice" | "color" | "key" | "action" | "players"
+	kind: string, -- "toggle" | "slider" | "choice" | "color" | "key" | "text" | "action" | "players" | "playerlist" | "header"
 	label: string,
 	default: any,
 	min: number?,
@@ -14,6 +14,7 @@ export type Setting = {
 	step: number?,
 	suffix: string?,
 	options: { string }?,
+	placeholder: string?,
 	run: ((any) -> ())?,
 	hint: string?,
 }
@@ -38,7 +39,7 @@ local Registry = {
 	modules = {} :: { any },
 	byName = {} :: { [string]: any },
 	-- The sections in the sidebar; "Settings" (the menu and HUD modules) sits apart at its bottom.
-	categories = { "Movement", "Render", "World", "Player" },
+	categories = { "Movement", "Combat", "Render", "World", "Player", "Utility" },
 	settingsCategory = "Settings",
 	-- (module, what: "enabled" | "setting" | "key", setting id?)
 	Changed = Signal.new() :: any,
@@ -50,9 +51,11 @@ local Registry = {
 
 Registry.descriptions = {
 	Movement = "Get around faster, and places you shouldn't.",
+	Combat = "Win the fights, from either side.",
 	Render = "See more of the game.",
 	World = "Bend the world around you.",
 	Player = "Tools for you and the server.",
+	Utility = "The executor's own tools: remotes, macros, animations and the client.",
 	Settings = "How the menu looks and behaves, the HUD, and your profiles.",
 }
 

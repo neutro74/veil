@@ -24,13 +24,17 @@ local Window = {
 local WIDTH, HEIGHT = 700, 460
 local SIDEBAR = 196
 local HEADER = 60 -- a card's collapsed height
+local TITLE_AT = UDim2.fromOffset(20, 15)
+local SUBTITLE_AT = UDim2.fromOffset(20, 40)
 
 -- Builder Icons for the sections.
 local SECTION_ICONS = {
 	Movement = "person-running",
+	Combat = "crosshairs",
 	Render = "eye",
 	World = "globe-simplified",
 	Player = "person",
+	Utility = "three-sliders-horizontal",
 	Settings = "gear",
 	Search = "magnifying-glass",
 }
@@ -109,6 +113,39 @@ local function buildSettings(m: any, body: Frame, controlsById: { [string]: any 
 		end
 	end
 	for _, setting in m.settings do
+		if setting.kind == "header" then
+			flushActions()
+			order += 1
+			-- A section divider: small capitals, then a hairline to the edge.
+			local header = kit.new("Frame", {
+				Name = "Header",
+				LayoutOrder = order,
+				Size = UDim2.new(1, 0, 0, 26),
+				BackgroundTransparency = 1,
+				Parent = body,
+			})
+			local text = kit.new("TextLabel", {
+				AnchorPoint = Vector2.new(0, 1),
+				Position = UDim2.new(0, 0, 1, -2),
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.fromOffset(0, 14),
+				Text = string.upper(setting.label),
+				TextSize = 10.5,
+				TextColor3 = Theme.faint,
+				FontFace = Theme.fonts.semibold,
+				Parent = header,
+			})
+			kit.new("Frame", {
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, kit.textWidth(string.upper(setting.label), 10.5, true) + 10, 1, -9),
+				Size = UDim2.new(1, -(kit.textWidth(string.upper(setting.label), 10.5, true) + 10), 0, 1),
+				BackgroundColor3 = Theme.line,
+				BackgroundTransparency = Theme.lineAlpha,
+				Parent = header,
+			})
+			local _ = text
+			continue
+		end
 		if setting.kind == "action" then
 			table.insert(pending, setting)
 			continue
@@ -128,13 +165,21 @@ local function buildSettings(m: any, body: Frame, controlsById: { [string]: any 
 			control = controls.choice(body, order, setting, value, set)
 		elseif setting.kind == "players" then
 			control = controls.dropdown(body, order, { label = setting.label, options = controls.playerNames }, value, set)
+		elseif setting.kind == "playerlist" then
+			control = controls.playerList(body, order, m, setting, value, set)
 		elseif setting.kind == "color" then
 			control = controls.swatches(body, order, setting, value, set)
 		elseif setting.kind == "key" then
 			control = controls.keyRow(body, order, setting.label, value, set)
+		elseif setting.kind == "text" then
+			control = controls.textRow(body, order, setting, value, set)
 		end
 		if control then
 			controlsById[setting.id] = control
+			-- A control that shows other settings too (the player list's spectate eye) hears their changes.
+			for _, other in setting.watch or {} do
+				controlsById[other] = control
+			end
 		end
 		if setting.hint then
 			order += 1
@@ -340,19 +385,16 @@ local function buildCard(m: any, parent: Instance, order: number): any
 		end
 	end
 
-	-- Staggered entrance: slide up a few pixels and fade in.
+	-- Staggered settle: the card's contents ease up into place (the page or window does the fading).
 	local entrance = 0
-	function api.appear(delay: number)
+	function api.appear(delay: number, from: number?)
 		entrance += 1
 		local mine = entrance
-		inner.Position = UDim2.fromOffset(0, 8)
-		anim.hide(card)
+		inner.Position = UDim2.fromOffset(0, from or 10)
 		task.delay(delay, function()
-			if not card.Parent or mine ~= entrance then
-				return
+			if mine == entrance and card.Parent then
+				anim.to(inner, { Position = UDim2.fromOffset(0, 0) }, anim.slow())
 			end
-			anim.fade(card, true, anim.ease())
-			anim.to(inner, { Position = UDim2.fromOffset(0, 0) }, anim.slow())
 		end)
 	end
 
@@ -371,18 +413,75 @@ local function newPage(parent: Instance, name: string): ScrollingFrame
 	}, { kit.pad(18, 14, 2, 18), kit.list(8) })
 end
 
+-- Where a section sits in the sidebar, for the direction pages move in.
+local function rankOf(name: string): number
+	if name == "Search" then
+		return 0
+	end
+	return table.find(Registry.categories, name) or (#Registry.categories + 1)
+end
+
+local pageSerial = 0
+local pageCover: Frame? = nil
 local function showPage(name: string, animate: boolean?)
+	controls.closePopover()
+	local before = current
 	current = name
 	local page = pages[name]
-	for key, p in pages do
-		p.frame.Visible = key == name
-	end
-	if page and animate then
-		page.frame.CanvasPosition = Vector2.zero
-		local list = if name == "Search" then page.shown else page.cards
-		for i, card in list do
-			if i <= 10 then
-				card.appear((i - 1) * 0.03)
+	local old = pages[before]
+	pageSerial += 1
+	local serial = pageSerial
+	if not animate or not page or old == page then
+		for key, p in pages do
+			p.frame.Visible = key == name
+			p.frame.Position = UDim2.new()
+		end
+	else
+		-- The old page dissolves into the background (a cover fades in over it), the pages swap underneath, and
+		-- the new one rises a few pixels as the cover fades away. A dozen tweens, not one per element.
+		local dir = if rankOf(name) >= rankOf(before) then 1 else -1
+		local cover = pageCover
+		local swap = if anim.reduced then 0 else 0.09
+		if cover then
+			cover.Visible = true
+			anim.to(cover, { BackgroundTransparency = 0 }, TweenInfo.new(swap, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
+		end
+		task.delay(swap, function()
+			if serial ~= pageSerial then
+				return
+			end
+			for key, p in pages do
+				p.frame.Visible = key == name
+				if key ~= name then
+					p.frame.Position = UDim2.new()
+				end
+			end
+			local entering = page.frame
+			entering.CanvasPosition = Vector2.zero
+			entering.Position = UDim2.fromOffset(0, dir * 14)
+			anim.to(entering, { Position = UDim2.new() }, anim.slow())
+			if cover then
+				anim.to(cover, { BackgroundTransparency = 1 }, TweenInfo.new(if anim.reduced then 0.04 else 0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out))
+				task.delay(0.27, function()
+					if serial == pageSerial then
+						cover.Visible = false
+					end
+				end)
+			end
+			local list = if name == "Search" then page.shown else page.cards
+			for i, card in list do
+				if i <= 7 then
+					card.appear((i - 1) * 0.025, dir * 8)
+				end
+			end
+		end)
+		-- The header crossfades with a small slide too.
+		for _, label in { titleLabel, subtitleLabel } do
+			if label then
+				local home = if label == titleLabel then TITLE_AT else SUBTITLE_AT
+				label.TextTransparency = 1
+				label.Position = home + UDim2.fromOffset(0, dir * 6)
+				anim.to(label, { TextTransparency = 0, Position = home }, anim.slow())
 			end
 		end
 	end
@@ -641,7 +740,7 @@ local function buildSidebar(parent: Instance)
 		Name = "Nav",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(10, 106),
-		Size = UDim2.new(1, -20, 1, -106 - 40),
+		Size = UDim2.new(1, -20, 1, -106 - 12),
 		Parent = side,
 	})
 	local highlight = kit.new("Frame", {
@@ -665,23 +764,6 @@ local function buildSidebar(parent: Instance)
 	})
 	navItem(nav, Registry.settingsCategory, UDim2.new(0, 0, 1, -34), box)
 
-	local footer = kit.new("TextLabel", {
-		Name = "Footer",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 20, 1, -14),
-		Size = UDim2.new(1, -40, 0, 16),
-		RichText = true,
-		Text = "",
-		TextSize = 11.5,
-		TextColor3 = Theme.faint,
-		FontFace = Theme.fonts.regular,
-		Parent = side,
-	})
-	local function showKey()
-		footer.Text = `<font face="RobotoMono">{util.keyName(Input.menuKey)}</font> to hide`
-	end
-	showKey()
-	Window.refreshFooter = showKey
 end
 
 function Window.build(parent: Instance)
@@ -720,6 +802,15 @@ function Window.build(parent: Instance)
 
 	buildSidebar(root)
 
+	-- Popovers (dropdowns) float here, above the cards, so a card's clipping doesn't cut them off.
+	controls.overlay = kit.new("Frame", {
+		Name = "Overlay",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 50,
+		Parent = root,
+	})
+
 	local content = kit.new("Frame", {
 		Name = "Content",
 		BackgroundTransparency = 1,
@@ -736,7 +827,7 @@ function Window.build(parent: Instance)
 	makeDraggable(header)
 	titleLabel = kit.new("TextLabel", {
 		Name = "Title",
-		Position = UDim2.fromOffset(20, 15),
+		Position = TITLE_AT,
 		Size = UDim2.new(1, -80, 0, 24),
 		TextSize = 20,
 		FontFace = Theme.fonts.bold,
@@ -744,7 +835,7 @@ function Window.build(parent: Instance)
 	})
 	subtitleLabel = kit.new("TextLabel", {
 		Name = "Subtitle",
-		Position = UDim2.fromOffset(20, 40),
+		Position = SUBTITLE_AT,
 		Size = UDim2.new(1, -80, 0, 16),
 		TextSize = 12,
 		TextColor3 = Theme.muted,
@@ -767,6 +858,16 @@ function Window.build(parent: Instance)
 		Size = UDim2.new(1, 0, 1, -68),
 		ClipsDescendants = true,
 		Parent = content,
+	})
+	-- Covers the list while pages swap (showPage).
+	pageCover = kit.new("Frame", {
+		Name = "Cover",
+		BackgroundColor3 = Theme.bg,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 10,
+		Visible = false,
+		Parent = list,
 	})
 
 	local sections = table.clone(Registry.categories)
@@ -868,6 +969,7 @@ function Window.setVisible(visible: boolean)
 			searchBox:ReleaseFocus()
 		end
 		Input.cancelCapture()
+		controls.closePopover()
 		-- Leave the way it came: fade, shrink a little and sink a few pixels, then put everything back for next time.
 		local home = resting
 		local out = TweenInfo.new(if anim.reduced then 0.04 else 0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)

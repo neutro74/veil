@@ -359,24 +359,160 @@ function controls.segmented(parent: Instance, order: number, setting: any, value
 	}
 end
 
--- A dropdown: the button shows the value; the list opens inline below it and the card grows to fit.
--- `options` may be a function, called each time the list opens (the player list).
+-- Popovers: one open at a time, in the window's overlay (set by ui/window), above every card.
+controls.overlay = nil :: Frame?
+local openPopover: (() -> ())? = nil
+
+function controls.closePopover()
+	local close = openPopover
+	openPopover = nil
+	if close then
+		close()
+	end
+end
+
+-- The window's UIScale (absolute pixels are the overlay's own units times this).
+local function overlayScale(overlay: Frame): number
+	local holder = overlay:FindFirstAncestor("Holder")
+	local uiScale = if holder then holder:FindFirstChildOfClass("UIScale") else nil
+	return if uiScale then math.max(uiScale.Scale, 0.01) else 1
+end
+
+-- Where a GuiObject is in the overlay's own (unscaled) coordinates, and its size there.
+local function inOverlay(overlay: Frame, object: GuiObject): (Vector2, Vector2)
+	local s = overlayScale(overlay)
+	return (object.AbsolutePosition - overlay.AbsolutePosition) / s, object.AbsoluteSize / s
+end
+
+-- Opens a list under `anchor`: items { value, label, sub? }, the chosen one ticked. Closes on a pick, a click
+-- elsewhere, a page change or the window closing.
+function controls.popover(anchor: GuiObject, items: { any }, chosen: any, onPick: (any) -> ())
+	controls.closePopover()
+	local overlay = controls.overlay
+	if not overlay then
+		return
+	end
+	local position, size = inOverlay(overlay, anchor)
+	local rowHeight = 30
+	local visible = math.min(#items, 7)
+	local height = math.max(visible, 1) * rowHeight + 8
+	-- Opens upwards when there isn't room below.
+	local room = overlay.AbsoluteSize.Y / overlayScale(overlay)
+	local up = position.Y + size.Y + 6 + height > room - 8 and position.Y - height - 6 > 8
+
+	-- A click anywhere else closes it.
+	local catcher = kit.new("TextButton", {
+		Name = "PopoverCatcher",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 50,
+		Parent = overlay,
+	})
+	local pop = kit.new("Frame", {
+		Name = "Popover",
+		Position = UDim2.fromOffset(position.X, if up then position.Y - height - 6 else position.Y + size.Y + 6),
+		Size = UDim2.fromOffset(size.X, height),
+		BackgroundColor3 = Theme.surface2,
+		ZIndex = 52,
+		Parent = overlay,
+	}, { kit.corner(10), kit.stroke(0.86) })
+	kit.shadow(pop, 10, 51)
+	local scroller = kit.new("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 52,
+		ScrollBarThickness = 2,
+		Parent = pop,
+	}, { kit.pad(4, 4, 4, 4), kit.list(0) })
+	for i, item in items do
+		local selected = item.value == chosen
+		local row = kit.new("TextButton", {
+			Name = "Option",
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, rowHeight),
+			BackgroundColor3 = Theme.raised,
+			BackgroundTransparency = 1,
+			ZIndex = 53,
+			Parent = scroller,
+		}, { kit.corner(7) })
+		kit.new("TextLabel", {
+			Position = UDim2.fromOffset(10, 0),
+			Size = UDim2.new(1, -40, 1, 0),
+			RichText = true,
+			Text = if item.sub then `{item.label}  <font color="#62647a">{item.sub}</font>` else item.label,
+			TextSize = 12.5,
+			TextColor3 = if selected then Theme.text else Theme.muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = 53,
+			Parent = row,
+		})
+		if selected then
+			local tick = kit.icon(row, "check-small", 16, Theme.text)
+			tick.AnchorPoint = Vector2.new(1, 0.5)
+			tick.Position = UDim2.new(1, -8, 0.5, 0)
+			tick.ZIndex = 53
+		end
+		row.MouseEnter:Connect(function()
+			anim.to(row, { BackgroundTransparency = 0 }, anim.fast())
+		end)
+		row.MouseLeave:Connect(function()
+			anim.to(row, { BackgroundTransparency = 1 }, anim.fast())
+		end)
+		row.MouseButton1Click:Connect(function()
+			controls.closePopover()
+			onPick(item.value)
+		end)
+	end
+	if #items == 0 then
+		kit.new("TextLabel", {
+			Size = UDim2.new(1, 0, 0, rowHeight),
+			Text = "Nothing here",
+			TextSize = 12.5,
+			TextColor3 = Theme.faint,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 53,
+			Parent = scroller,
+		})
+	end
+
+	-- Open: drop a few pixels and fade in.
+	local rest = pop.Position
+	pop.Position = rest + UDim2.fromOffset(0, if up then 6 else -6)
+	anim.hide(pop)
+	anim.fade(pop, true, anim.fast())
+	anim.to(pop, { Position = rest }, anim.ease())
+
+	local closed = false
+	openPopover = function()
+		if closed then
+			return
+		end
+		closed = true
+		catcher:Destroy()
+		anim.fade(pop, false, anim.fast())
+		anim.to(pop, { Position = rest + UDim2.fromOffset(0, if up then 6 else -6) }, anim.fast())
+		task.delay(0.15, function()
+			pop:Destroy()
+		end)
+	end
+	catcher.MouseButton1Click:Connect(controls.closePopover)
+	catcher.MouseButton2Click:Connect(controls.closePopover)
+end
+
+-- A dropdown: the button shows the value; its list opens as a popover above everything.
+-- `options` may be a function, called each time it opens (the player list).
 function controls.dropdown(parent: Instance, order: number, setting: any, value: string, onChange: (string) -> ())
-	local r = row(parent, 30, order)
-	r.AutomaticSize = Enum.AutomaticSize.Y
-	r.Size = UDim2.new(1, 0, 0, 0)
-	label(r, setting.label, { Size = UDim2.new(0.4, 0, 0, 30) })
+	local r = row(parent, 32, order)
+	label(r, setting.label, { Size = UDim2.new(0.4, 0, 1, 0) })
 
 	local current = value
-	local open = false
 	local button = kit.new("TextButton", {
 		Name = "Dropdown",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 1),
-		Size = UDim2.new(0.6, -8, 0, 28),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.new(0.6, -8, 0, 30),
 		BackgroundColor3 = Theme.bg,
 		Parent = r,
-	}, { kit.corner(8), kit.stroke(), kit.pad(10, 28, 0, 0) })
+	}, { kit.corner(8), kit.stroke(), kit.pad(10, 30, 0, 0) })
 	local text = label(button, "", {
 		Size = UDim2.fromScale(1, 1),
 		TextSize = 12.5,
@@ -384,103 +520,40 @@ function controls.dropdown(parent: Instance, order: number, setting: any, value:
 	})
 	local chevron = kit.icon(button, "chevron-small-down", 16, Theme.muted)
 	chevron.AnchorPoint = Vector2.new(0.5, 0.5)
-	chevron.Position = UDim2.new(1, 16, 0.5, 0)
+	chevron.Position = UDim2.new(1, 18, 0.5, 0)
 	controls.hover(button, Theme.bg, Theme.surface2)
-
-	local list = kit.new("Frame", {
-		Name = "Options",
-		Position = UDim2.new(0.4, 8, 0, 34),
-		Size = UDim2.new(0.6, -8, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Theme.bg,
-		Visible = false,
-		Parent = r,
-	}, { kit.corner(8), kit.stroke(), kit.pad(4), kit.list(2) })
-	local spacer = kit.new("Frame", {
-		Name = "Spacer",
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 30),
-		Size = UDim2.fromOffset(1, 0),
-		Parent = r,
-	})
 
 	local function show()
 		text.Text = if current == "" then "None" else current
-		text.TextColor3 = if current == "" then Theme.muted else Theme.text
+		text.TextColor3 = if current == "" then Theme.faint else Theme.text
 	end
 	show()
 
-	local function close()
-		open = false
-		list.Visible = false
-		spacer.Size = UDim2.fromOffset(1, 0)
-		anim.to(chevron, { Rotation = 0 }, anim.fast())
-	end
-
-	local function build()
-		for _, child in list:GetChildren() do
-			if child:IsA("TextButton") then
-				child:Destroy()
-			end
-		end
+	button.MouseButton1Click:Connect(function()
 		local options = setting.options
 		if type(options) == "function" then
 			options = options()
 		end
-		if #options == 0 then
-			options = { "" }
+		local items = {}
+		for _, option in options do
+			table.insert(items, { value = option, label = if option == "" then "None" else option })
 		end
-		for i, option in options do
-			local chosen = option == current
-			local item = kit.new("TextButton", {
-				Name = "Option",
-				LayoutOrder = i,
-				Size = UDim2.new(1, 0, 0, 26),
-				BackgroundColor3 = Theme.surface2,
-				BackgroundTransparency = if chosen then 0 else 1,
-				Text = if option == "" then "None" else option,
-				TextSize = 12.5,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextColor3 = if chosen then Theme.text else Theme.muted,
-				Parent = list,
-			}, { kit.corner(6), kit.pad(8, 8, 0, 0) })
-			if chosen then
-				local tick = kit.icon(item, "check-small", 16, Theme.text)
-				tick.AnchorPoint = Vector2.new(1, 0.5)
-				tick.Position = UDim2.new(1, 0, 0.5, 0)
-			end
-			item.MouseEnter:Connect(function()
-				anim.to(item, { BackgroundTransparency = 0, TextColor3 = Theme.text }, anim.fast())
-			end)
-			item.MouseLeave:Connect(function()
-				if not chosen then
-					anim.to(item, { BackgroundTransparency = 1, TextColor3 = Theme.muted }, anim.fast())
-				end
-			end)
-			item.MouseButton1Click:Connect(function()
-				close()
-				if option ~= current then
-					current = option
-					show()
-					onChange(option)
-				end
-			end)
-		end
-	end
-
-	button.MouseButton1Click:Connect(function()
-		if open then
-			close()
-			return
-		end
-		build()
-		open = true
-		list.Visible = true
-		spacer.Size = UDim2.fromOffset(1, list.AbsoluteSize.Y + 8)
-		task.defer(function()
-			spacer.Size = UDim2.fromOffset(1, list.AbsoluteSize.Y + 8)
-		end)
 		anim.to(chevron, { Rotation = 180 }, anim.fast())
+		controls.popover(button, items, current, function(picked)
+			if picked ~= current then
+				current = picked
+				show()
+				onChange(picked)
+			end
+		end)
+		-- Turn the chevron back when it closes, however it closes.
+		local close = openPopover
+		openPopover = function()
+			anim.to(chevron, { Rotation = 0 }, anim.fast())
+			if close then
+				close()
+			end
+		end
 	end)
 
 	return {
@@ -631,6 +704,59 @@ function controls.keyRow(parent: Instance, order: number, text: string, value: s
 	return { Instance = r, Set = chip.Set }
 end
 
+-- A text field under its label. The value applies on Enter or when the field loses focus.
+function controls.textRow(parent: Instance, order: number, setting: any, value: string, onChange: (string) -> ())
+	local r = row(parent, 54, order)
+	label(r, setting.label, { Size = UDim2.new(1, 0, 0, 18) })
+	local field = kit.new("Frame", {
+		Name = "Field",
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 30),
+		BackgroundColor3 = Theme.bg,
+		Parent = r,
+	}, { kit.corner(8) })
+	field.MouseEnter:Connect(function()
+		anim.to(field, { BackgroundColor3 = Theme.surface2 }, anim.fast())
+	end)
+	field.MouseLeave:Connect(function()
+		anim.to(field, { BackgroundColor3 = Theme.bg }, anim.fast())
+	end)
+	local stroke = kit.stroke()
+	stroke.Parent = field
+	local current = value
+	local box = kit.new("TextBox", {
+		Name = "Text",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -20, 1, 0),
+		PlaceholderText = setting.placeholder or "",
+		Text = current,
+		TextSize = 12.5,
+		FontFace = Theme.fonts.mono,
+		ClearTextOnFocus = false,
+		Parent = field,
+	})
+	box.Focused:Connect(function()
+		anim.to(stroke, { Transparency = 0.7 }, anim.fast())
+	end)
+	box.FocusLost:Connect(function()
+		anim.to(stroke, { Transparency = Theme.lineAlpha }, anim.fast())
+		if box.Text ~= current then
+			current = box.Text
+			onChange(current)
+		end
+	end)
+	return {
+		Instance = r,
+		Set = function(v: string)
+			current = v
+			if not box:IsFocused() then
+				box.Text = v
+			end
+		end,
+	}
+end
+
 -- A row of buttons (consecutive "action" settings share one). `icon` on an action shows before its label.
 function controls.buttons(parent: Instance, order: number, actions: { any }, run: (any) -> ())
 	local r = row(parent, 32, order)
@@ -670,6 +796,201 @@ function controls.buttons(parent: Instance, order: number, actions: { any }, run
 		end)
 	end
 	return { Instance = r, Set = function(_v: any) end }
+end
+
+-- The players in the server as a list: headshot, display name, @username and distance, with buttons per row
+-- (setting.buttons = { { icon, hint, run(m, name), active?(m, name) } }). Clicking a row picks that player.
+function controls.playerList(parent: Instance, order: number, m: any, setting: any, value: string, onChange: (string) -> ())
+	local ROW_H = 46
+	local r = kit.new("Frame", {
+		Name = "PlayerList",
+		LayoutOrder = order,
+		BackgroundColor3 = Theme.bg,
+		Size = UDim2.new(1, 0, 0, ROW_H + 8),
+		Parent = parent,
+	}, { kit.corner(10), kit.stroke() })
+	local scroller = kit.new("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		ScrollBarThickness = 2,
+		Parent = r,
+	}, { kit.pad(4, 4, 4, 4), kit.list(2) })
+	local empty = kit.new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		Text = "No one else is here yet",
+		TextSize = 12.5,
+		TextColor3 = Theme.faint,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Visible = false,
+		Parent = r,
+	})
+	local current = value
+	local rows: { [Player]: any } = {}
+
+	local function paint(entry: any)
+		local name = entry.player.Name
+		local picked = name == current
+		anim.to(entry.row, { BackgroundTransparency = if picked then 0 else 1 }, anim.fast())
+		entry.display.TextColor3 = if picked then Theme.text else Theme.muted
+		for _, b in entry.buttons do
+			local on = b.spec.active and b.spec.active(m, name)
+			anim.to(b.glyph, { TextColor3 = if on then Theme.bg else Theme.muted }, anim.fast())
+			anim.to(b.button, { BackgroundColor3 = if on then Theme.text else Theme.raised, BackgroundTransparency = if on then 0 else 1 }, anim.fast())
+		end
+	end
+
+	local function fit()
+		local count = 0
+		for _ in rows do
+			count += 1
+		end
+		empty.Visible = count == 0
+		r.Size = UDim2.new(1, 0, 0, math.clamp(count, 1, 5) * (ROW_H + 2) + 6)
+	end
+
+	local function add(target: Player)
+		if target == Players.LocalPlayer or rows[target] then
+			return
+		end
+		local row = kit.new("TextButton", {
+			Name = target.Name,
+			Size = UDim2.new(1, 0, 0, ROW_H),
+			BackgroundColor3 = Theme.surface2,
+			BackgroundTransparency = 1,
+			Parent = scroller,
+		}, { kit.corner(8) })
+		local avatar = kit.new("ImageLabel", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 8, 0.5, 0),
+			Size = UDim2.fromOffset(32, 32),
+			BackgroundColor3 = Theme.raised,
+			BackgroundTransparency = 0,
+			Image = `rbxthumb://type=AvatarHeadShot&id={target.UserId}&w=48&h=48`,
+			Parent = row,
+		}, { kit.round() })
+		local _ = avatar
+		local display = kit.new("TextLabel", {
+			Position = UDim2.fromOffset(50, 7),
+			Size = UDim2.new(1, -140, 0, 17),
+			Text = target.DisplayName,
+			TextSize = 13,
+			FontFace = Theme.fonts.medium,
+			TextColor3 = Theme.muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = row,
+		})
+		local sub = kit.new("TextLabel", {
+			Position = UDim2.fromOffset(50, 24),
+			Size = UDim2.new(1, -140, 0, 14),
+			Text = "@" .. target.Name,
+			TextSize = 11,
+			TextColor3 = Theme.faint,
+			FontFace = Theme.fonts.regular,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = row,
+		})
+		local actions = kit.new("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(80, 30),
+			BackgroundTransparency = 1,
+			Parent = row,
+		}, { kit.list(4, true, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center) })
+		local entry = { player = target, row = row, display = display, sub = sub, buttons = {} }
+		for i, spec in setting.buttons or {} do
+			local button = kit.new("TextButton", {
+				Name = spec.hint or "Action",
+				LayoutOrder = i,
+				Size = UDim2.fromOffset(30, 30),
+				BackgroundColor3 = Theme.raised,
+				BackgroundTransparency = 1,
+				Parent = actions,
+			}, { kit.corner(8) })
+			local glyph = kit.icon(button, spec.icon, 17, Theme.muted)
+			glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+			glyph.Position = UDim2.fromScale(0.5, 0.5)
+			button.MouseEnter:Connect(function()
+				if not (spec.active and spec.active(m, target.Name)) then
+					anim.to(button, { BackgroundTransparency = 0 }, anim.fast())
+					anim.to(glyph, { TextColor3 = Theme.text }, anim.fast())
+				end
+			end)
+			button.MouseLeave:Connect(function()
+				paint(entry)
+			end)
+			controls.press(button)
+			button.MouseButton1Click:Connect(function()
+				spec.run(m, target.Name)
+				paint(entry)
+			end)
+			table.insert(entry.buttons, { spec = spec, button = button, glyph = glyph })
+		end
+		row.MouseEnter:Connect(function()
+			if target.Name ~= current then
+				anim.to(row, { BackgroundTransparency = 0.5 }, anim.fast())
+			end
+		end)
+		row.MouseLeave:Connect(function()
+			paint(entry)
+		end)
+		row.MouseButton1Click:Connect(function()
+			if target.Name ~= current then
+				current = target.Name
+				onChange(current)
+				for _, other in rows do
+					paint(other)
+				end
+			end
+		end)
+		rows[target] = entry
+		paint(entry)
+		fit()
+	end
+
+	local function remove(target: Player)
+		local entry = rows[target]
+		if entry then
+			entry.row:Destroy()
+			rows[target] = nil
+			fit()
+		end
+	end
+
+	for _, target in Players:GetPlayers() do
+		add(target)
+	end
+	local joined = Players.PlayerAdded:Connect(add)
+	local left = Players.PlayerRemoving:Connect(remove)
+	-- Distances, once a second.
+	local alive = true
+	task.spawn(function()
+		while alive do
+			local me = util.root()
+			for target, entry in rows do
+				local them = util.root(target)
+				local distance = if me and them then ` · {math.floor((them.Position - me.Position).Magnitude)}m` else ""
+				entry.sub.Text = "@" .. target.Name .. distance
+			end
+			task.wait(1)
+		end
+	end)
+	r.Destroying:Connect(function()
+		alive = false
+		joined:Disconnect()
+		left:Disconnect()
+	end)
+	fit()
+
+	return {
+		Instance = r,
+		Set = function(v: any)
+			if type(v) == "string" then
+				current = v
+			end
+			for _, entry in rows do
+				paint(entry)
+			end
+		end,
+	}
 end
 
 -- Names of the other players, for "players" settings.

@@ -591,3 +591,44 @@ The WebXash client loaded the game's files from its server, and every default se
   74,531 ad and 127,638 tracker domains. Tune in that drop-in (`FILTER_FAMILIES=0`, etc.) and restart.
 - Multi-Wisp fallback: `wispFallback` in settings, a Settings › Engine field plus per-relay health list;
   `prepare()` probes candidates in order and pins the first that answers. Current app build uploaded.
+
+## Release v0.71: Veil Menu universal feature pass (2026-12-11)
+- Added two sections: **Combat** (Aimbot, Triggerbot, Kill Aura, Hitbox Expander, Reach, Anti-Aim) and
+  **Utility** (Animation, Voice Chat, Remote Spy, Macros, Tools, Chat Logs, Sounds, FPS Cap). Sidebar
+  icons: crosshairs for Combat, three-sliders-horizontal for Utility.
+- Infinity Yield 6.5-derived modules, adapted under MIT with `THIRD_PARTY.luau` attribution, fill out
+  the rest: **Movement** Swim, Edge Jump and Follow (walk to, orbit, head sit, stare); **Player**
+  Character (hip height, slope angle, no sit, frozen animations, reset/refresh), Anti-Kick and Join
+  Logs; **Render** Part ESP and Hover Names; **World** Click Delete and Invisible Parts; **Utility**
+  Tools, Chat Logs and Sounds.
+- **Fling** is one Player module. Its variations are toggles in its own settings (Velocity, Touch,
+  Orbit, CFrame, Spin, Hip height, Weld), with Power/For sliders; the player list has a per-player
+  Fling button and an action flings everyone. `firetouchinterest` is tried with 3 args and then 2.
+- **Aimbot** is camera-based (BindToRenderStep after the Camera module); settings cover bone
+  (Head/Torso/Closest), FOV, range, line of sight, team check, target lock, smoothing, prediction,
+  FOV circle and Hold/Toggle key. Triggerbot is separate and fires from the screen centre or mouse.
+- **Animation** has 54 verified R15 KeyframeSequence presets (Roblox defaults plus catalog emotes; every
+  ID was fetched from `assetdelivery.roblox.com` and checked for `KeyframeSequence`), an idempotent
+  `rbxassetid://` normalizer, a custom-ID text field, speed, loop and priority. R6 characters ignore R15
+  clips.
+- **Voice Chat** changes only what a client can: `AudioDeviceInput.Volume`/`Muted`, and
+  `AudioEmitter:SetDistanceAttenuation` for emitters in the `VoiceChat` group (Game/Long/Global). The
+  "Turn on" action tries `VoiceChatService.EnableDefaultVoice`; the experience still owns that switch.
+  "Check" uses `IsVoiceEnabledForUserIdAsync`.
+- **Macros** record keyboard/mouse into three persisted slots (`m.data.slots`, saved by `Config`),
+  replay through `keypress`/`keyrelease`/`mouse1press`/`mousemoverel`/`mousescroll`, with record/play
+  keybinds and speed. Recording/clearing fires `Registry.Changed` so the config saves.
+- **Remote Spy** starts/stops/clears/dumps `remotespy`; auto-starts only if its own setting asked, and
+  stops on disable only if it was the one that started it.
+- **FPS Cap** uses `setfpscap` and restores `getfpscap` on disable.
+- **Avatar** sets the four Humanoid body scales, re-applies if the game resets height, and restores the
+  captured originals on disable. **Freeze** holds a player's CFrame locally (optional Anchored) with
+  pcall-guarded writes.
+- UI: new `header` setting kind (section headings in a card) and `text` setting kind (TextBox, applies
+  on Enter/blur). `Config` already persists both through the normal values table.
+- `scripts/wax/veilmenu-singlefile.mjs` bundles the same 85 modules into one pastable `dist/VeilMenu.luau`.
+- `tools/veil-test/launch.mjs` starts the local Veil server and Chromium (RTX 3050 flags, `--app`), creates
+  or reuses a `waxtest` session, and injects the Vanilla `A5_O1` cookie for local Veilblox tests.
+- Verification: every `src/lib/wax/veilmenu/**/*.luau` parses with `luau-compile --null`;
+  `node scripts/wax/veilmenu.mjs` packs 85 files; `npx vite build` succeeds. Runtime behaviour was not
+  launched here (no Roblox/client session in this pass).
