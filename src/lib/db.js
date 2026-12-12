@@ -40,3 +40,7 @@ export function forgetUrl(id) {
   if (u) URL.revokeObjectURL(u);
   urls.delete(id);
 }
+
+// Every key that starts with `prefix`.
+export const listKeys = (prefix) =>
+  tx('readonly', (s) => s.getAllKeys()).then((keys) => (keys || []).filter((k) => typeof k === 'string' && k.startsWith(prefix)));

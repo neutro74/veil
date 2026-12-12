@@ -14,13 +14,44 @@ local LIMIT = 150
 
 return Registry.define({
 	name = "Part ESP",
-	category = "Render",
+	category = "Visuals",
+	group = "World",
 	icon = "cube",
 	description = "Outline parts by name through walls: coins, chests, keys, exits.",
 	settings = {
 		{ id = "query", kind = "text", label = "Names containing", default = "", placeholder = "coin, chest, key" },
 		{ id = "color", kind = "color", label = "Colour", default = "Yellow" },
 		{ id = "labels", kind = "toggle", label = "Names and distance", default = true },
+		{
+			id = "next",
+			kind = "action",
+			label = "Go to the next one",
+			icon = "person-teleport",
+			default = false,
+			run = function(self: any)
+				-- Nearest first, then onwards each press (Infinite Yield's gotopart).
+				local list = {}
+				for part in self.found or {} do
+					if part.Parent then
+						table.insert(list, part)
+					end
+				end
+				if #list == 0 then
+					Registry.notify("Part ESP", "Nothing marked yet. Turn it on and type some names.", "bad")
+					return
+				end
+				local util = require("../../core/util")
+				local root = util.root()
+				if root then
+					table.sort(list, function(a, b)
+						return (a.Position - root.Position).Magnitude < (b.Position - root.Position).Magnitude
+					end)
+				end
+				self.nextIndex = ((self.nextIndex or 0) % #list) + 1
+				local part = list[if self.nextIndex == 1 then 1 else math.min(self.nextIndex, #list)]
+				util.teleport(part.Position + Vector3.new(0, part.Size.Y / 2 + 3, 0))
+			end,
+		},
 		{ id = "range", kind = "slider", label = "Range", default = 1000, min = 50, max = 5000, step = 50, suffix = " studs" },
 	} :: { any },
 	info = function(self: any): string?
@@ -28,6 +59,7 @@ return Registry.define({
 	end,
 	enable = function(self: any, maid: any)
 		local marks: { [BasePart]: any } = {}
+		self.found = marks
 		self.count = 0
 		local function terms(): { string }
 			local out = {}

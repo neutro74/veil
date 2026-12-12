@@ -32,5 +32,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+--------------------------------------------------------------------------------------------------------------
+Game objects and techniques learned from open-source scripts (no code copied; each module is written for Veil):
+  Null-Fire by InfernusScripts (github.com/InfernusScripts/Null-Fire): NDS teleports, anti earthquake, blizzard and
+    sandstorm screens, part network ownership; Dead Rails and Hide or Die objects and remotes.
+  mspaint (github.com/VapeVoidware/VW-Add): Doors anti Screech/Halt/Eyes/Snare, door reach, library code, Seek.
+  xDTaraZ's Murder Mystery 2 script (github.com/xDTaraZz/Roblox-Scripts): MM2 roles roster, gun and knife remotes,
+    coin bag events.
+  fare5a's Blade Ball script (github.com/fare5a/script-hub): the ball's attributes and parrying through the block
+    button.
 ]]
 return nil

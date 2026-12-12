@@ -12,6 +12,7 @@ end
 return Registry.define({
 	name = "Tools",
 	category = "Utility",
+	group = "Game",
 	icon = "backpack",
 	toggleable = false,
 	description = "Equip or use every tool you have, and grab dropped ones.",

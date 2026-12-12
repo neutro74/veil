@@ -4,6 +4,7 @@ local Registry = require("../../core/registry")
 return Registry.define({
 	name = "Gravity",
 	category = "World",
+	group = "Physics",
 	icon = "arrow-large-down",
 	description = "Change how strongly you fall. Moon jumps at low values.",
 	settings = {

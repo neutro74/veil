@@ -10,6 +10,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Swim",
 	category = "Movement",
+	group = "Moving",
 	icon = "butterfly-wings",
 	description = "Swim through the air like it's water. Space rises.",
 	settings = {

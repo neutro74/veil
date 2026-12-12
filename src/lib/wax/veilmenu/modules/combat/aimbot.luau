@@ -46,6 +46,7 @@ end
 return Registry.define({
 	name = "Aimbot",
 	category = "Combat",
+	group = "Aim",
 	icon = "crosshairs",
 	description = "Hold a key to keep the camera on the closest player in a cone.",
 	settings = {

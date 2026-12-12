@@ -7,7 +7,8 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Anti AFK",
-	category = "Player",
+	category = "Character",
+	group = "Protection",
 	icon = "clock",
 	persist = true,
 	default = true,

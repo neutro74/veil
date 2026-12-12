@@ -13,7 +13,8 @@ local HEAL = Color3.fromRGB(120, 230, 160)
 
 return Registry.define({
 	name = "Damage Numbers",
-	category = "Render",
+	category = "Visuals",
+	group = "Players",
 	icon = "rectangle-numbers-counting",
 	persist = true,
 	description = "Numbers pop up over players when they take damage.",

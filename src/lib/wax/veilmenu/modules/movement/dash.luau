@@ -9,6 +9,7 @@ local anim = require("../../ui/anim")
 return Registry.define({
 	name = "Dash",
 	category = "Movement",
+	group = "Moving",
 	icon = "double-chevron-large-right",
 	description = "Burst forward with a key, or launch yourself where you're looking.",
 	settings = {

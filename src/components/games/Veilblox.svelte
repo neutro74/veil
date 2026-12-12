@@ -23,6 +23,7 @@
   import { push as pushLog } from '../../lib/wax/log.svelte.js';
   import { pushSpy, spy } from '../../lib/wax/tools.svelte.js';
   import * as analyzer from '../../lib/wax/analyzer.js';
+  import * as waxFiles from '../../lib/wax/persist.js';
 
   let { onclose } = $props();
 
@@ -268,6 +269,9 @@
   // One line from the engine's log ring: explorer replies, RemoteSpy, host-service calls, console output.
   function processRingLine(line) {
     if (onRingLine(line)) return;
+    // Saved files: restore them when the executor boots, and store each change (lib/wax/persist.js).
+    if (waxFiles.onLine(line)) return;
+    if (line.includes('WAXBOOT')) waxFiles.onBoot();
     const out = /\bWAXSPYOUT (true|false)\b/.exec(line);
     if (out) {
       spy.outgoing = out[1] === 'true';
@@ -304,7 +308,7 @@
     }
     // Internal transport lines are consumed above (WAXR explorer replies, WAXQ query chunks,
     // WAXHTTP bridge calls); the console shows the reassembled results, not the wire traffic.
-    if (/\bWAX(RUN|QX?|R|HTTPQ?|BOOT|INIT|INITWAIT|LOAD|ERR|ORIG|MT|REMOTE|CUR|MENU|ENABLED|SPYOUT)\b/.test(line)) return;
+    if (/\bWAX(RUN|QX?|R|HTTPQ?|BOOT|INIT|INITWAIT|LOAD|ERR|ORIG|MT|REMOTE|CUR|MENU|ENABLED|SPYOUT|FSW|FSD)\b/.test(line)) return;
     try {
       const level = /\bError\b|\bCritical\b/.test(line) ? 'error' : /\bWarning\b/.test(line) ? 'warn' : 'info';
       const source = /\bWAX[A-Z0-9_]*\b/.test(line) ? 'wax' : 'roblox';

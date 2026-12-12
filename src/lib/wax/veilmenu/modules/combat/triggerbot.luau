@@ -39,6 +39,7 @@ end
 return Registry.define({
 	name = "Triggerbot",
 	category = "Combat",
+	group = "Aim",
 	icon = "mouse-button-left",
 	description = "Fires when the crosshair is over another player.",
 	settings = {

@@ -17,7 +17,8 @@ end
 
 return Registry.define({
 	name = "X-Ray",
-	category = "Render",
+	category = "Visuals",
+	group = "World",
 	icon = "eye",
 	description = "Make the map see-through. Only you see it.",
 	settings = {

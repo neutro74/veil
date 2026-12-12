@@ -11,6 +11,7 @@ local POST = { BloomEffect = true, BlurEffect = true, SunRaysEffect = true, Colo
 return Registry.define({
 	name = "Performance",
 	category = "World",
+	group = "Performance",
 	icon = "lightning-bolt",
 	persist = true,
 	description = "Strip effects, textures and shadows for more FPS. Great on Chromebooks.",

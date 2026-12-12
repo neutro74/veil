@@ -8,7 +8,8 @@ local hud = require("../../ui/hud")
 
 return Registry.define({
 	name = "Death Point",
-	category = "Player",
+	category = "Character",
+	group = "Life",
 	icon = "flag",
 	persist = true,
 	description = "Come back where you died after respawning.",

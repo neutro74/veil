@@ -16,7 +16,8 @@ end
 
 return Registry.define({
 	name = "Item ESP",
-	category = "Render",
+	category = "Visuals",
+	group = "World",
 	icon = "backpack",
 	persist = true,
 	description = "See dropped tools and things you can interact with, through walls.",

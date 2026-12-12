@@ -8,7 +8,8 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Character",
-	category = "Player",
+	category = "Character",
+	group = "Body",
 	icon = "person-standing",
 	description = "Hip height, steep slopes, never sitting, frozen animations, and respawning in place.",
 	settings = {

@@ -56,6 +56,7 @@ local Waypoints
 Waypoints = Registry.define({
 	name = "Waypoints",
 	category = "Movement",
+	group = "Getting around",
 	icon = "location-pin-map",
 	toggleable = false,
 	description = "Save up to five spots in this game and jump back to them.",

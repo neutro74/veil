@@ -53,24 +53,34 @@ end
 
 return Registry.define({
 	name = "ESP",
-	category = "Render",
+	category = "Visuals",
+	group = "Players",
 	icon = "frame-corners",
 	key = "G",
 	persist = true,
 	description = "Boxes, skeletons, names and health, coloured by what you can actually see.",
 	settings = {
-		{ id = "box", kind = "choice", label = "Box", default = "Corners", options = { "Corners", "Full", "Off" } },
+		{ id = "drawHeader", kind = "header", label = "Draw", default = false },
+		{ id = "box", kind = "choice", label = "Box", default = "Corners", options = { "Corners", "Full", "3D", "Off" } },
 		{ id = "fill", kind = "toggle", label = "Box fill", default = true },
 		{ id = "skeleton", kind = "toggle", label = "Skeleton", default = false },
+		{ id = "headDot", kind = "toggle", label = "Head dot", default = false },
+		{ id = "look", kind = "toggle", label = "Where they're looking", default = false },
 		{ id = "names", kind = "toggle", label = "Names", default = true },
+		{ id = "nameStyle", kind = "choice", label = "Name shows", default = "Display", options = { "Display", "Username", "Both" } },
 		{ id = "health", kind = "choice", label = "Health", default = "Bar", options = { "Bar", "Bar + number", "Off" } },
 		{ id = "distance", kind = "toggle", label = "Distance", default = true },
 		{ id = "tool", kind = "toggle", label = "What they're holding", default = true },
 		{ id = "arrows", kind = "toggle", label = "Arrows to players off screen", default = true },
+		{ id = "textSize", kind = "slider", label = "Text size", default = 12, min = 9, max = 18, step = 1, suffix = " px" },
+		{ id = "colourHeader", kind = "header", label = "Colour", default = false },
 		{ id = "sight", kind = "toggle", label = "Colour by line of sight", default = true, hint = "Each limb is checked: limbs you can see use the first colour, limbs behind walls the second." },
 		{ id = "visible", kind = "color", label = "Visible", default = "White" },
 		{ id = "hidden", kind = "color", label = "Behind walls", default = "Grey" },
 		{ id = "team", kind = "toggle", label = "Use team colours", default = false },
+		{ id = "healthColour", kind = "toggle", label = "Colour by health", default = false },
+		{ id = "fadeFar", kind = "toggle", label = "Fade with distance", default = false },
+		{ id = "filterHeader", kind = "header", label = "Who", default = false },
 		{ id = "teammates", kind = "toggle", label = "Show teammates", default = true },
 		{ id = "thickness", kind = "slider", label = "Line thickness", default = 1.5, min = 1, max = 3, step = 0.5, suffix = " px" },
 		{ id = "range", kind = "slider", label = "Range", default = 1500, min = 100, max = 5000, step = 100, suffix = " studs" },
@@ -137,6 +147,8 @@ return Registry.define({
 			e.arrow.Name = "Arrow"
 			e.arrow.AnchorPoint = Vector2.new(0.5, 0.5)
 			e.arrow.TextStrokeTransparency = 0.5
+			e.dot = kit.new("Frame", { Name = "HeadDot", AnchorPoint = Vector2.new(0.5, 0.5), Parent = holder }, { kit.round(), kit.stroke(0.4, OUTLINE, 1) })
+			e.edges = {}
 			entries[target] = e
 			return e
 		end
@@ -148,12 +160,24 @@ return Registry.define({
 				for _, b in e.bones do
 					b:Destroy()
 				end
+				for _, b in e.edges do
+					b:Destroy()
+				end
+				if e.lookLine then
+					e.lookLine:Destroy()
+				end
 				entries[target] = nil
 			end
 		end
 		local function hideBones(e: any)
 			for _, b in e.bones do
 				b.Visible = false
+			end
+			for _, b in e.edges do
+				b.Visible = false
+			end
+			if e.lookLine then
+				e.lookLine.Visible = false
 			end
 		end
 		maid:Give(Players.PlayerRemoving:Connect(drop))
@@ -186,8 +210,8 @@ return Registry.define({
 			local now = os.clock()
 			local thickness = self:Get("thickness")
 			local style = self:Get("box")
-			local visibleColor = controls.color(self:Get("visible"))
-			local hiddenColor = controls.color(self:Get("hidden"))
+			local textSize = self:Get("textSize")
+			local nameStyle = self:Get("nameStyle")
 			for _, target in Players:GetPlayers() do
 				if target == util.player then
 					continue
@@ -222,8 +246,13 @@ return Registry.define({
 					refreshSight(e, character, now)
 				end
 				local seen = not sight or e.sight[head.Name] ~= false or e.sight.UpperTorso == true or e.sight.Torso == true
-				local team = if self:Get("team") then util.teamColor(target) else nil
-				local color = team or (if seen then visibleColor else hiddenColor)
+				local spread = (target.UserId % 97) / 97
+				local fraction0 = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+				local team = if self:Get("healthColour") then LOW:Lerp(HIGH, fraction0)
+					elseif self:Get("team") then util.teamColor(target)
+					else nil
+				local color = team or controls.color(self:Get(if seen then "visible" else "hidden"), spread)
+				local fade = if self:Get("fadeFar") then math.clamp(distance / self:Get("range"), 0, 0.7) else 0
 
 				-- Screen box from the head's top to the feet.
 				local top3 = head.Position + Vector3.new(0, head.Size.Y / 2 + 0.25, 0)
@@ -279,6 +308,7 @@ return Registry.define({
 					e.boxShadow.Size = e.box.Size
 					e.boxStroke.Color = color
 					e.boxStroke.Thickness = thickness
+					e.boxStroke.Transparency = fade
 				end
 				local arm = math.max(4, math.min(width, height) * 0.25)
 				for i, bar in e.corners do
@@ -290,6 +320,7 @@ return Registry.define({
 						local cx = if right then x + width else x
 						local cy = if lower then y + height else y
 						bar.BackgroundColor3 = color
+						bar.BackgroundTransparency = fade
 						if horizontal then
 							bar.Size = UDim2.fromOffset(arm, thickness)
 							bar.Position = UDim2.fromOffset(if right then cx - arm else cx, if lower then cy - thickness else cy)
@@ -299,7 +330,7 @@ return Registry.define({
 						end
 					end
 				end
-				e.fill.Visible = self:Get("fill") and style ~= "Off"
+				e.fill.Visible = self:Get("fill") and (full or corners)
 				if e.fill.Visible then
 					e.fill.Position = UDim2.fromOffset(x, y)
 					e.fill.Size = UDim2.fromOffset(width, height)
@@ -327,7 +358,15 @@ return Registry.define({
 				-- Name above, details below.
 				e.name.Visible = self:Get("names")
 				e.name.Position = UDim2.fromOffset(x + width / 2, y - 3)
-				e.name.TextColor3 = if seen then Theme.text else color:Lerp(Theme.text, 0.5)
+				e.name.TextColor3 = if seen then Color3.fromRGB(236, 236, 241) else color:Lerp(Color3.fromRGB(236, 236, 241), 0.5)
+				e.name.TextSize = textSize
+				e.name.Size = UDim2.fromOffset(240, textSize + 3)
+				e.name.TextTransparency = fade
+				e.name.Text = if nameStyle == "Username" then target.Name
+					elseif nameStyle == "Both" and target.DisplayName ~= target.Name then `{target.DisplayName} (@{target.Name})`
+					else target.DisplayName
+				e.info.TextSize = textSize - 1.5
+				e.info.TextTransparency = fade
 				local parts = {}
 				if self:Get("distance") then
 					table.insert(parts, `{math.floor(distance)}m`)
@@ -341,6 +380,67 @@ return Registry.define({
 				e.info.Visible = #parts > 0
 				e.info.Text = table.concat(parts, " · ")
 				e.info.Position = UDim2.fromOffset(x + width / 2, y + height + 3)
+
+				-- 3D box: the character's box in the world, turned the way they face.
+				local box3d = style == "3D"
+				if box3d then
+					local half = Vector3.new(2, (top3.Y - bottom3.Y) / 2, 1)
+					local centreCF = root.CFrame.Rotation + Vector3.new(root.Position.X, (top3.Y + bottom3.Y) / 2, root.Position.Z)
+					local corners3 = {}
+					for i = 0, 7 do
+						local sx = if i % 2 == 0 then -1 else 1
+						local sy = if math.floor(i / 2) % 2 == 0 then -1 else 1
+						local sz = if math.floor(i / 4) == 0 then -1 else 1
+						corners3[i + 1] = (centreCF * CFrame.new(half.X * sx, half.Y * sy, half.Z * sz)).Position
+					end
+					local EDGES = { { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 }, { 1, 3 }, { 2, 4 }, { 5, 7 }, { 6, 8 }, { 1, 5 }, { 2, 6 }, { 3, 7 }, { 4, 8 } }
+					for i, pair in EDGES do
+						local line = e.edges[i]
+						if not line then
+							line = bone()
+							e.edges[i] = line
+						end
+						local from, to = corners3[pair[1]], corners3[pair[2]]
+						line.Visible = true
+						line.CFrame = CFrame.lookAt(from, to)
+						line.Length = (to - from).Magnitude
+						line.Thickness = thickness + 0.5
+						line.Color3 = color
+						line.Transparency = fade
+					end
+				else
+					for _, line in e.edges do
+						line.Visible = false
+					end
+				end
+
+				-- A dot on the head.
+				local dotOn = self:Get("headDot")
+				e.dot.Visible = dotOn
+				if dotOn then
+					local hp = camera:WorldToViewportPoint(head.Position)
+					local r = math.clamp(height * 0.09, 3, 9)
+					e.dot.Position = UDim2.fromOffset(hp.X, hp.Y)
+					e.dot.Size = UDim2.fromOffset(r * 2, r * 2)
+					e.dot.BackgroundColor3 = color
+					e.dot.BackgroundTransparency = 0.15 + fade
+				end
+
+				-- Where they're looking: a short line out of the head.
+				if self:Get("look") then
+					if not e.lookLine then
+						e.lookLine = bone()
+					end
+					local look = e.lookLine
+					look.Visible = true
+					look.CFrame = CFrame.lookAt(head.Position, head.Position + head.CFrame.LookVector)
+					look.Length = 5
+					look.Thickness = thickness + 0.5
+					look.Color3 = color
+					look.Transparency = 0.2 + fade
+				elseif e.lookLine then
+					e.lookLine.Visible = false
+				end
 
 				-- Skeleton: each bone coloured by whether its far end is in sight.
 				local skeleton = self:Get("skeleton")
@@ -370,7 +470,7 @@ return Registry.define({
 					end
 					line.Thickness = thickness + 0.5
 					local limbSeen = not sight or e.sight[pair[2]] ~= false
-					line.Color3 = team or (if limbSeen then visibleColor else hiddenColor)
+					line.Color3 = team or controls.color(self:Get(if limbSeen then "visible" else "hidden"), spread)
 					line.Transparency = if limbSeen then 0 else 0.25
 				end
 				for i = #pairs_ + 1, #e.bones do

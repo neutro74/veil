@@ -7,7 +7,8 @@ local anim = require("../../ui/anim")
 
 return Registry.define({
 	name = "Zoom",
-	category = "Render",
+	category = "Visuals",
+	group = "Camera",
 	icon = "magnifying-glass-plus",
 	persist = true,
 	default = true,

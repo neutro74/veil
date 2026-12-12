@@ -17,6 +17,7 @@ local Window = require("./ui/window")
 local hud = require("./ui/hud")
 local Notify = require("./ui/notify")
 local util = require("./core/util")
+local Theme = require("./core/theme")
 
 local shared = env.genv()
 
@@ -28,7 +29,7 @@ end
 
 local maid = Maid.new()
 -- Also a small API for your own scripts: getgenv().VeilMenu.modules.Fly:Toggle(), .Speed:Set("speed", 80).
-local VeilMenu = { version = "1.1", modules = Registry.byName }
+local VeilMenu = { version = "2.0", modules = Registry.byName, window = Window }
 shared.VeilMenu = VeilMenu
 
 local unloaded = false
@@ -41,6 +42,7 @@ function VeilMenu.unload()
 	Config.save()
 	Window.setVisible(false)
 	Registry.shutdown()
+	Theme.stop()
 	maid:Clean()
 	task.delay(0.2, function()
 		Window.destroy()
@@ -58,6 +60,9 @@ local hadConfig, turnOn = Config.load()
 
 local parent = env.guiParent()
 hud.build(parent)
+if hud.screen then
+	Theme.root(hud.screen)
+end
 Window.build(parent)
 Window.onClose = VeilMenu.unload
 Registry.notify = Notify.push

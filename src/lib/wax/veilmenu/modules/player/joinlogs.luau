@@ -6,7 +6,8 @@ local Registry = require("../../core/registry")
 
 return Registry.define({
 	name = "Join Logs",
-	category = "Player",
+	category = "Players",
+	group = "Server",
 	icon = "bell",
 	persist = true,
 	description = "Tells you when someone joins or leaves the server.",

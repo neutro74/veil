@@ -8,6 +8,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Glide",
 	category = "Movement",
+	group = "Moving",
 	icon = "butterfly-wings",
 	description = "Fall slowly. Hold Space in the air to float down.",
 	settings = {

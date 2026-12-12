@@ -6,6 +6,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Instant Interact",
 	category = "World",
+	group = "Map",
 	icon = "cursor-stars",
 	persist = true,
 	description = "Skip the hold on prompts, and reach them from further away.",
@@ -65,6 +66,42 @@ return Registry.define({
 					end
 				end
 				Registry.notify("Instant Interact", `Fired {n} click detector(s).`)
+			end,
+		},
+		{ id = "touchName", kind = "text", label = "Touch every part named", default = "coin", placeholder = "coin, chest, checkpoint" },
+		{
+			id = "touch",
+			kind = "action",
+			label = "Touch them all",
+			icon = "hand-grip",
+			default = false,
+			run = function(self: any)
+				-- Infinite Yield's firetouchinterests: collect every coin, claim every pad, from where you stand.
+				local fire = env.get("firetouchinterest")
+				local root = util.root()
+				if type(fire) ~= "function" or not root then
+					Registry.notify("Instant Interact", "This executor can't fire touches.", "bad")
+					return
+				end
+				local words = {}
+				for w in self:Get("touchName"):lower():gmatch("[^,]+") do
+					table.insert(words, (w:gsub("^%s+", ""):gsub("%s+$", "")))
+				end
+				local n = 0
+				for _, object in workspace:GetDescendants() do
+					if object:IsA("TouchTransmitter") and object.Parent and object.Parent:IsA("BasePart") then
+						local name = object.Parent.Name:lower()
+						for _, w in words do
+							if w ~= "" and name:find(w, 1, true) then
+								n += 1
+								pcall(fire, root, object.Parent, 0)
+								pcall(fire, root, object.Parent, 1)
+								break
+							end
+						end
+					end
+				end
+				Registry.notify("Instant Interact", `Touched {n} part(s).`)
 			end,
 		},
 	} :: { any },

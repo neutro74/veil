@@ -9,6 +9,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Air Walk",
 	category = "Movement",
+	group = "Moving",
 	icon = "person-walking",
 	description = "Walk on air at the height you turned it on. E rises, Q sinks.",
 	settings = {

@@ -31,6 +31,7 @@ end
 return Registry.define({
 	name = "Fly",
 	category = "Movement",
+	group = "Moving",
 	icon = "paper-airplane",
 	key = "F",
 	description = "Fly where the camera points. E and Q (or Space and Shift) rise and sink.",

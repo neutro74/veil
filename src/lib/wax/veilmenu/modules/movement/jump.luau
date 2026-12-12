@@ -7,6 +7,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Jump",
 	category = "Movement",
+	group = "Moving",
 	icon = "person-jumping",
 	description = "Jump higher, and again in mid-air.",
 	settings = {

@@ -9,7 +9,8 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Anti Fling",
-	category = "Player",
+	category = "Character",
+	group = "Protection",
 	icon = "shield-lock",
 	persist = true,
 	description = "Other players can't fling you or push you around.",

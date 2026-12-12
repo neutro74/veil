@@ -8,6 +8,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Anti-Aim",
 	category = "Combat",
+	group = "Defence",
 	icon = "arrow-rotate-right",
 	description = "Spins or jitters your character so their aim has to chase you.",
 	settings = {

@@ -12,7 +12,8 @@ local hud = require("../../ui/hud")
 
 return Registry.define({
 	name = "Chat Logs",
-	category = "Utility",
+	category = "Players",
+	group = "Server",
 	icon = "list-bulleted",
 	description = "A panel of everything said in chat, kept while you play.",
 	settings = {
@@ -40,7 +41,7 @@ return Registry.define({
 			BackgroundTransparency = 0.15,
 			Parent = hud.screen,
 		}, { kit.corner(12), kit.stroke(), kit.pad(12, 12, 8, 10), kit.list(3) }))
-		kit.new("TextLabel", { LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 16), Text = "CHAT", TextSize = 10.5, TextColor3 = Theme.faint, FontFace = Theme.fonts.semibold, Parent = panel })
+		kit.new("TextLabel", { LayoutOrder = 0, Size = UDim2.new(1, 0, 0, 16), Text = "Chat", TextSize = 12, TextColor3 = Theme.faint, FontFace = Theme.fonts.semibold, Parent = panel })
 		local order = 0
 		local rows: { TextLabel } = {}
 		local function place()
@@ -75,7 +76,7 @@ return Registry.define({
 				AutomaticSize = Enum.AutomaticSize.Y,
 				RichText = true,
 				TextWrapped = true,
-				Text = `<font color="#9c9eb0">{name}</font>  {text:gsub("[<>&]", { ["<"] = "&lt;", [">"] = "&gt;", ["&"] = "&amp;" })}`,
+				Text = `<font color="{Theme.hex(Theme.muted)}">{name}</font>  {text:gsub("[<>&]", { ["<"] = "&lt;", [">"] = "&gt;", ["&"] = "&amp;" })}`,
 				TextSize = 12.5,
 				Parent = panel,
 			})

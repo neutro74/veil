@@ -22,6 +22,7 @@ end
 return Registry.define({
 	name = "Hitbox Expander",
 	category = "Combat",
+	group = "Aim",
 	icon = "frame-corners",
 	description = "Makes other players' limbs bigger to hit.",
 	settings = {

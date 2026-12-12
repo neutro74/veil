@@ -8,6 +8,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Anti Void",
 	category = "Movement",
+	group = "Safety",
 	icon = "shield-check",
 	persist = true,
 	description = "Fall out of the map and you're put back where you last stood.",

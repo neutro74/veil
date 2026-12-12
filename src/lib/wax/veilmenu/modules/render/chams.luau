@@ -62,7 +62,8 @@ end
 
 return Registry.define({
 	name = "Chams",
-	category = "Render",
+	category = "Visuals",
+	group = "Players",
 	icon = "paint-bucket",
 	persist = true,
 	description = "Colour players' bodies: glow, animated textures, neon, glass, or per-limb visibility.",

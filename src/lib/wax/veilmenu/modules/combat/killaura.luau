@@ -10,6 +10,7 @@ local hud = require("../../ui/hud")
 return Registry.define({
 	name = "Kill Aura",
 	category = "Combat",
+	group = "Melee",
 	icon = "circle-dashed-person",
 	description = "Uses your held tool on the nearest player in range.",
 	settings = {

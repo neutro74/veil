@@ -9,6 +9,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Edge Jump",
 	category = "Movement",
+	group = "Moving",
 	icon = "person-jumping",
 	description = "Jump automatically when you run off a ledge, or into a wall.",
 	settings = {

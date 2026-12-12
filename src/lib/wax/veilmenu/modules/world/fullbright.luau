@@ -9,6 +9,7 @@ local PROPS = { "Ambient", "OutdoorAmbient", "Brightness", "GlobalShadows", "Exp
 return Registry.define({
 	name = "Fullbright",
 	category = "World",
+	group = "Lighting",
 	icon = "sun",
 	persist = true,
 	description = "Light everything evenly, even at night and indoors.",

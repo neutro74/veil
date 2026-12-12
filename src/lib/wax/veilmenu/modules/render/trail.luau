@@ -40,7 +40,8 @@ end
 
 return Registry.define({
 	name = "Trail",
-	category = "Render",
+	category = "Visuals",
+	group = "You",
 	icon = "arrow-curved-path-right",
 	persist = true,
 	description = "A trail behind you: a ribbon, particles, or afterimages. Only you see it.",

@@ -86,7 +86,8 @@ end
 
 return Registry.define({
 	name = "Animation",
-	category = "Utility",
+	category = "Character",
+	group = "Body",
 	icon = "person-jumping",
 	description = "Play any animation on your character: a preset, or your own asset id.",
 	settings = {

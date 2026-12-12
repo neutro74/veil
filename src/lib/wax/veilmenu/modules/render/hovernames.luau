@@ -12,7 +12,8 @@ local hud = require("../../ui/hud")
 
 return Registry.define({
 	name = "Hover Names",
-	category = "Render",
+	category = "Visuals",
+	group = "Players",
 	icon = "cursor-stars",
 	persist = true,
 	description = "Point at a player to see their name, health and distance.",
@@ -44,7 +45,7 @@ return Registry.define({
 			end
 			local humanoid = util.humanoid(target)
 			local root = util.root(target)
-			name.Text = `{target.DisplayName}  <font color="#62647a">@{target.Name}</font>`
+			name.Text = `{target.DisplayName}  <font color="{Theme.hex(Theme.faint)}">@{target.Name}</font>`
 			name.RichText = true
 			sub.Text = `{if humanoid then math.floor(humanoid.Health) else 0} hp · {if root then math.floor(util.distance(root.Position)) else 0}m`
 			local mouse = UserInputService:GetMouseLocation()

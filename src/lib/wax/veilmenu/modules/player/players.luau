@@ -15,7 +15,8 @@ end
 
 return Registry.define({
 	name = "Players",
-	category = "Player",
+	category = "Players",
+	group = "Server",
 	icon = "two-people",
 	toggleable = false,
 	description = "Everyone in the server. Watch someone, or go to them.",
@@ -53,6 +54,16 @@ return Registry.define({
 							return
 						end
 						util.teleport(root.CFrame * CFrame.new(0, 0, 4))
+					end,
+				},
+				{
+					icon = "person-rectangle-horizontal-line",
+					hint = "Profile",
+					run = function(_self: any, name: string)
+						local who = Players:FindFirstChild(name) :: Player?
+						if who then
+							pcall(game:GetService("GuiService").InspectPlayerFromUserId, game:GetService("GuiService"), who.UserId)
+						end
 					end,
 				},
 			} :: { any }),

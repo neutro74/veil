@@ -32,6 +32,7 @@ end
 return Registry.define({
 	name = "Click Teleport",
 	category = "Movement",
+	group = "Getting around",
 	icon = "person-teleport",
 	description = "Hold the modifier and click somewhere to go there.",
 	settings = {

@@ -7,6 +7,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Speed",
 	category = "Movement",
+	group = "Moving",
 	icon = "speedometer",
 	description = "Move faster. Boost and TP Walk work even where the game keeps resetting your walk speed.",
 	settings = {

@@ -33,6 +33,7 @@ end
 return Registry.define({
 	name = "Macros",
 	category = "Utility",
+	group = "Scripting",
 	icon = "keyboard",
 	description = "Record your keys and mouse, then play them back.",
 	settings = {

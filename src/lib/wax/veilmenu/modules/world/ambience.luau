@@ -9,6 +9,7 @@ local controls = require("../../ui/controls")
 return Registry.define({
 	name = "Ambience",
 	category = "World",
+	group = "Lighting",
 	icon = "moon-with-stars",
 	persist = true,
 	description = "Set the time of day and colour-grade the world.",

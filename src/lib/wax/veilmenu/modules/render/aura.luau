@@ -10,7 +10,8 @@ local controls = require("../../ui/controls")
 
 return Registry.define({
 	name = "Aura",
-	category = "Render",
+	category = "Visuals",
+	group = "You",
 	icon = "circle-dashed-person",
 	persist = true,
 	description = "An outline, a force field or a glow around you. Only you see it.",

@@ -9,12 +9,13 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Follow",
-	category = "Movement",
+	category = "Players",
+	group = "Interact",
 	icon = "person-walking",
-	description = "Walk to, orbit, ride on, trail or stare at another player.",
+	description = "Walk to, orbit, ride on, trail, be the carpet under, or stare at another player.",
 	settings = {
 		{ id = "target", kind = "players", label = "Player", default = "" },
-		{ id = "mode", kind = "choice", label = "How", default = "Walk to", options = { "Walk to", "Orbit", "Behind", "Head sit", "Stare" } },
+		{ id = "mode", kind = "choice", label = "How", default = "Walk to", options = { "Walk to", "Orbit", "Behind", "Head sit", "Carpet", "Stare" } },
 		{ id = "distance", kind = "slider", label = "Distance", default = 6, min = 2, max = 30, step = 1, suffix = " studs" },
 		{ id = "speed", kind = "slider", label = "Orbit speed", default = 120, min = 20, max = 720, step = 20, suffix = " °/s" },
 	} :: { any },
@@ -41,9 +42,10 @@ return Registry.define({
 			end
 			local mode = self:Get("mode")
 			local distance = self:Get("distance")
-			if mode ~= "Head sit" and seated then
+			if mode ~= "Head sit" and mode ~= "Carpet" and seated then
 				seated = false
 				humanoid.Sit = false
+				humanoid.PlatformStand = false
 			end
 			if mode == "Walk to" then
 				if (theirs.Position - root.Position).Magnitude > distance then
@@ -59,6 +61,14 @@ return Registry.define({
 			elseif mode == "Behind" then
 				root.AssemblyLinearVelocity = Vector3.zero
 				root.CFrame = theirs.CFrame * CFrame.new(0, 0, distance)
+			elseif mode == "Carpet" then
+				-- Lying flat under their feet, going wherever they go.
+				if not seated then
+					seated = true
+					humanoid.PlatformStand = true
+				end
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.CFrame = theirs.CFrame * CFrame.new(0, -2.6, 0) * CFrame.Angles(math.rad(-90), 0, 0)
 			elseif mode == "Head sit" then
 				if not seated then
 					seated = true

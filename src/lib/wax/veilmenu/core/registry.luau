@@ -22,6 +22,10 @@ export type Setting = {
 export type Spec = {
 	name: string,
 	category: string,
+	group: string?, -- a sub-heading inside the category ("Aim", "Camera")
+	games: { number }?, -- Games: the place ids it's made for
+	game: string?, -- Games: the game's name
+	anywhere: boolean?, -- Games: works outside its game too (part control)
 	description: string,
 	icon: string?,
 	key: string?,
@@ -38,8 +42,15 @@ export type Spec = {
 local Registry = {
 	modules = {} :: { any },
 	byName = {} :: { [string]: any },
-	-- The sections in the sidebar; "Settings" (the menu and HUD modules) sits apart at its bottom.
-	categories = { "Movement", "Combat", "Render", "World", "Player", "Utility" },
+	-- The sections in the sidebar, in order; "Settings" (the menu and HUD modules) sits apart at its bottom.
+	categories = { "Combat", "Movement", "Visuals", "World", "Players", "Character", "Utility", "Games" },
+	-- How the sidebar groups them (Home first, on its own).
+	sidebar = {
+		{ label = "", items = { "Home" } },
+		{ label = "Play", items = { "Combat", "Movement", "Visuals", "World" } },
+		{ label = "People", items = { "Players", "Character" } },
+		{ label = "Tools", items = { "Utility", "Games" } },
+	},
 	settingsCategory = "Settings",
 	-- (module, what: "enabled" | "setting" | "key", setting id?)
 	Changed = Signal.new() :: any,
@@ -47,17 +58,37 @@ local Registry = {
 	ready = false,
 	-- Set by main: shows a notification.
 	notify = function(_title: string, _text: string?, _kind: string?) end,
+	-- Set by the window: opens a module's page.
+	open = function(_m: any) end,
 }
 
 Registry.descriptions = {
+	Home = "What's on, this game, and your favourites.",
+	Combat = "Aim, reach and fights.",
 	Movement = "Get around faster, and places you shouldn't.",
-	Combat = "Win the fights, from either side.",
-	Render = "See more of the game.",
-	World = "Bend the world around you.",
-	Player = "Tools for you and the server.",
-	Utility = "The executor's own tools: remotes, macros, animations and the client.",
-	Settings = "How the menu looks and behaves, the HUD, and your profiles.",
+	Visuals = "See players and things through walls, and dress up your own view.",
+	World = "Light, physics and the map, on your screen.",
+	Players = "Everyone else in the server.",
+	Character = "Your own character: body, animations and protection.",
+	Utility = "Remotes, macros, the client and the server.",
+	Games = "Made for one game each. The one you're in comes first.",
+	Settings = "Themes, the HUD, keybinds and profiles.",
 }
+
+-- Whether a list of ids (place ids or universe ids) includes the game you're in.
+function Registry.here(ids: { number }?): boolean
+	return ids ~= nil and (table.find(ids, game.PlaceId) ~= nil or table.find(ids, game.GameId) ~= nil)
+end
+
+-- The game pack for the game you're in, if there is one.
+function Registry.gamePack(): any
+	for _, m in Registry.modules do
+		if Registry.here(m.games) then
+			return m
+		end
+	end
+	return nil
+end
 
 local Module = {}
 Module.__index = Module
@@ -67,6 +98,10 @@ function Registry.define(spec: any): any
 	local self = setmetatable({
 		name = spec.name,
 		category = spec.category,
+		group = spec.group,
+		games = spec.games,
+		game = spec.game,
+		anywhere = spec.anywhere == true, -- a game module that also works in other games
 		description = spec.description,
 		icon = spec.icon, -- a Builder Icons name (ui/icons.luau)
 		key = spec.key or "None",
@@ -122,6 +157,12 @@ function Module.SetEnabled(self: any, on: boolean, quiet: boolean?)
 	end
 	self.enabled = on
 	if on then
+		if self.games and not self.anywhere and not Registry.here(self.games) then
+			self.enabled = false
+			Registry.notify(self.name, `Made for {self.game or "another game"}; it doesn't run here.`, "bad")
+			Registry.Changed:Fire(self, "enabled")
+			return
+		end
 		local maid = Maid.new()
 		self.maid = maid
 		local enable = self.spec.enable

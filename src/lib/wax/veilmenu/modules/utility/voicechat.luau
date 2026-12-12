@@ -31,6 +31,7 @@ end
 return Registry.define({
 	name = "Voice Chat",
 	category = "Utility",
+	group = "Game",
 	icon = "bell",
 	description = "Hear voice chat from further away, change its volume, and mute people.",
 	settings = {

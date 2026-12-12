@@ -1,5 +1,6 @@
 --!strict
--- Notifications: cards that slide in at the bottom right, with a bar that runs down until they leave.
+-- Notifications: cards that slide in at the bottom right. A thin rounded line under the text runs down until
+-- the card leaves; hovering pauses it, clicking dismisses the card.
 local Theme = require("../core/theme")
 local kit = require("./kit")
 local anim = require("./anim")
@@ -60,24 +61,24 @@ function Notify.push(title: string, text: string?, kind: string?, duration: numb
 	end
 	local seconds = duration or Notify.duration
 	local hasText = text ~= nil and text ~= ""
-	local height = if hasText then 58 else 40
+	local height = if hasText then 64 else 46
 	local glyph = if kind == "good" then "check-small" elseif kind == "bad" then "x" else "bell"
 
-	local frame = kit.new("Frame", {
+	local frame = kit.new("TextButton", {
 		Name = "Notification",
+		AutoButtonColor = false,
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, WIDTH + 30, 1, 0),
 		Size = UDim2.fromOffset(WIDTH, height),
 		BackgroundColor3 = Theme.surface,
-		ClipsDescendants = true,
 		Parent = holder,
 	}, { kit.corner(Theme.radiusMd), kit.stroke() })
 	local icon = kit.icon(frame, glyph, 16, if kind == "bad" then Theme.muted else Theme.text)
-	icon.Position = UDim2.fromOffset(10, if hasText then 11 else 12)
+	icon.Position = UDim2.fromOffset(11, if hasText then 11 else 11)
 	kit.new("TextLabel", {
 		Name = "Title",
-		Position = UDim2.fromOffset(30, if hasText then 9 else 0),
-		Size = UDim2.new(1, -42, 0, if hasText then 20 else height),
+		Position = UDim2.fromOffset(32, 9),
+		Size = UDim2.new(1, -44, 0, 20),
 		Text = title,
 		TextSize = 13.5,
 		FontFace = Theme.fonts.semibold,
@@ -87,8 +88,8 @@ function Notify.push(title: string, text: string?, kind: string?, duration: numb
 	if hasText then
 		kit.new("TextLabel", {
 			Name = "Text",
-			Position = UDim2.fromOffset(30, 28),
-			Size = UDim2.new(1, -42, 0, 18),
+			Position = UDim2.fromOffset(32, 28),
+			Size = UDim2.new(1, -44, 0, 18),
 			Text = text,
 			TextSize = 12,
 			TextColor3 = Theme.muted,
@@ -97,16 +98,22 @@ function Notify.push(title: string, text: string?, kind: string?, duration: numb
 			Parent = frame,
 		})
 	end
-	local bar = kit.new("Frame", {
+	-- Time left: a rounded line inside the card, under the text.
+	local track = kit.new("Frame", {
 		Name = "Time",
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, 0),
-		Size = UDim2.new(1, 0, 0, 2),
-		BackgroundColor3 = Theme.text,
-		BackgroundTransparency = 0.6,
+		Position = UDim2.new(0, 32, 1, -9),
+		Size = UDim2.new(1, -44, 0, 2),
+		BackgroundColor3 = Theme.raised,
 		Parent = frame,
-	})
-
+	}, { kit.round() })
+	local fill = kit.new("Frame", {
+		Name = "Left",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = if kind == "bad" then Theme.muted else Theme.text,
+		BackgroundTransparency = 0.35,
+		Parent = track,
+	}, { kit.round() })
 	local item = { frame = frame, height = height, leaving = false }
 	table.insert(stack, item)
 	-- Old ones leave when too many pile up.
@@ -120,9 +127,34 @@ function Notify.push(title: string, text: string?, kind: string?, duration: numb
 		end
 	end
 	layout()
-	anim.to(bar, { Size = UDim2.new(0, 0, 0, 2) }, TweenInfo.new(seconds, Enum.EasingStyle.Linear))
-	task.delay(seconds, function()
+	-- Counts down while you're not hovering it.
+	local left = seconds
+	local hovering = false
+	frame.MouseEnter:Connect(function()
+		hovering = true
+		anim.to(frame, { BackgroundColor3 = Theme.surface2 }, anim.fast())
+	end)
+	frame.MouseLeave:Connect(function()
+		hovering = false
+		anim.to(frame, { BackgroundColor3 = Theme.surface }, anim.fast())
+	end)
+	frame.MouseButton1Click:Connect(function()
 		remove(item)
+	end)
+	local ticker: RBXScriptConnection
+	ticker = game:GetService("RunService").RenderStepped:Connect(function(dt: number)
+		if item.leaving or not frame.Parent then
+			ticker:Disconnect()
+			return
+		end
+		if not hovering then
+			left -= dt
+		end
+		fill.Size = UDim2.fromScale(math.clamp(left / seconds, 0, 1), 1)
+		if left <= 0 then
+			ticker:Disconnect()
+			remove(item)
+		end
 	end)
 end
 

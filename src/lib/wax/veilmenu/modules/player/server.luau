@@ -10,7 +10,8 @@ local env = require("../../core/env")
 
 return Registry.define({
 	name = "Server",
-	category = "Player",
+	category = "Utility",
+	group = "Client",
 	icon = "two-arrows-loop-clockwise",
 	toggleable = false,
 	description = "Rejoin this server, or hop to a fresh one.",

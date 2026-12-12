@@ -19,6 +19,7 @@ end
 return Registry.define({
 	name = "Sounds",
 	category = "Utility",
+	group = "Game",
 	icon = "bell",
 	description = "Mute boomboxes, stop every sound, and see what's playing.",
 	settings = {

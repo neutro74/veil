@@ -6,6 +6,7 @@ local Config = require("../../core/config")
 local env = require("../../core/env")
 local Window = require("../../ui/window")
 local anim = require("../../ui/anim")
+local Theme = require("../../core/theme")
 
 local function apply(self: any, id: string?)
 	if not id or id == "blur" then
@@ -22,6 +23,17 @@ local function apply(self: any, id: string?)
 	if not id or id == "motion" then
 		anim.reduced = self:Get("motion")
 	end
+	if not id or id == "theme" then
+		Theme.apply(self:Get("theme"))
+	end
+	if not id or id == "rainbowSpeed" then
+		Theme.rainbowSpeed = self:Get("rainbowSpeed") / 100
+	end
+	if not id or id == "rainbow" then
+		if self:Get("rainbow") ~= Theme.rainbowAccent then
+			Theme.setRainbowAccent(self:Get("rainbow"))
+		end
+	end
 end
 
 return Registry.define({
@@ -29,12 +41,27 @@ return Registry.define({
 	category = "Settings",
 	icon = "three-sliders-horizontal",
 	toggleable = false,
-	description = "The key that opens the menu, blur, size, profiles and unloading.",
+	description = "Themes, the key that opens the menu, blur, size, profiles and unloading.",
 	settings = {
+		{ id = "lookHeader", kind = "header", label = "Look", default = false },
+		{ id = "theme", kind = "choice", label = "Theme", default = "Veil", options = Theme.paletteNames() },
+		{ id = "rainbow", kind = "toggle", label = "Rainbow accent", default = false },
+		{
+			id = "rainbowSpeed",
+			kind = "slider",
+			label = "Rainbow speed",
+			default = 12,
+			min = 2,
+			max = 60,
+			step = 1,
+			hint = "Also how fast anything you've coloured Rainbow cycles: ESP, tracers, trails, chams.",
+		},
+		{ id = "menuHeader", kind = "header", label = "Menu", default = false },
 		{ id = "key", kind = "key", label = "Menu key", default = "RightShift" },
 		{ id = "blur", kind = "toggle", label = "Blur the game behind the menu", default = true },
 		{ id = "scale", kind = "slider", label = "Size", default = 100, min = 70, max = 130, step = 5, suffix = "%" },
 		{ id = "motion", kind = "toggle", label = "Reduce motion", default = false },
+		{ id = "profileHeader", kind = "header", label = "Profiles", default = false },
 		{ id = "profile", kind = "choice", label = "Profile", default = "Profile 1", options = { "Profile 1", "Profile 2", "Profile 3", "Profile 4" } },
 		{
 			id = "saveProfile",

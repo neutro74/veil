@@ -8,7 +8,8 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Auto Clicker",
-	category = "Player",
+	category = "Combat",
+	group = "Melee",
 	icon = "mouse-button-left",
 	description = "Use your tool, or click, automatically.",
 	settings = {

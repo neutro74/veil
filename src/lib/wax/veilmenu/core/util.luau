@@ -82,17 +82,40 @@ function util.distance(position: Vector3): number
 	return (position - origin).Magnitude
 end
 
--- Moves the local character, keeping its rotation unless one is given.
-function util.teleport(target: Vector3 | CFrame): boolean
+-- How teleports travel (set by Movement's Teleport Style): "Instant", or "Tween" at `speed` studs a second, which
+-- glides you there and gets past anti-cheats that only catch sudden jumps.
+util.teleportStyle = { mode = "Instant", speed = 150 }
+local tweening: Tween? = nil
+
+-- Moves the local character, keeping its rotation unless one is given. `instant` skips the tween (for quick
+-- there-and-back moves).
+function util.teleport(target: Vector3 | CFrame, instant: boolean?): boolean
 	local root = util.root()
 	if not root then
 		return false
 	end
-	if typeof(target) == "CFrame" then
-		root.CFrame = target
-	else
-		root.CFrame = CFrame.new(target) * root.CFrame.Rotation
+	local goal = if typeof(target) == "CFrame" then target else CFrame.new(target) * root.CFrame.Rotation
+	if tweening then
+		tweening:Cancel()
+		tweening = nil
 	end
+	if not instant and util.teleportStyle.mode == "Tween" then
+		local distance = (goal.Position - root.Position).Magnitude
+		local tween = game:GetService("TweenService"):Create(root, TweenInfo.new(math.max(distance / util.teleportStyle.speed, 0.05), Enum.EasingStyle.Linear), { CFrame = goal })
+		tweening = tween
+		tween:Play()
+		local hold = game:GetService("RunService").Heartbeat:Connect(function()
+			root.AssemblyLinearVelocity = Vector3.zero
+		end)
+		tween.Completed:Once(function()
+			hold:Disconnect()
+			if tweening == tween then
+				tweening = nil
+			end
+		end)
+		return true
+	end
+	root.CFrame = goal
 	root.AssemblyLinearVelocity = Vector3.zero
 	return true
 end
@@ -258,6 +281,20 @@ function util.keyName(key: string?): string
 		return "None"
 	end
 	return SHORT[key] or key
+end
+
+-- Round-trip ping in ms, or nil when the client can't tell.
+function util.ping(): number?
+	local ok, ms = pcall(function()
+		local stats = game:GetService("Stats") :: any
+		return stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+	end)
+	if not ok or type(ms) ~= "number" or ms <= 0 then
+		ok, ms = pcall(function()
+			return util.player:GetNetworkPing() * 2000
+		end)
+	end
+	return if ok and type(ms) == "number" and ms > 0 then math.min(math.floor(ms + 0.5), 9999) else nil
 end
 
 function util.round(value: number, step: number): number

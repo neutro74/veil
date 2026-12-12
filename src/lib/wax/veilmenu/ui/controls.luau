@@ -13,6 +13,7 @@ local anim = require("./anim")
 local controls = {}
 
 -- Colours a module can draw in (ESP, tracers, trails). White first: the menu itself stays monochrome.
+-- "Rainbow" cycles; modules that ask for their colour every frame get it moving for free.
 controls.colors = {
 	{ name = "White", color = Color3.fromRGB(236, 236, 241) },
 	{ name = "Grey", color = Color3.fromRGB(156, 158, 176) },
@@ -24,15 +25,37 @@ controls.colors = {
 	{ name = "Blue", color = Color3.fromRGB(110, 160, 255) },
 	{ name = "Purple", color = Color3.fromRGB(180, 140, 255) },
 	{ name = "Pink", color = Color3.fromRGB(255, 140, 205) },
+	{ name = "Rainbow", color = Color3.fromRGB(255, 255, 255), rainbow = true },
 }
 
-function controls.color(name: string?): Color3
+-- A colour setting's colour now. `offset` (0..1) spreads a rainbow across several things (one per player).
+function controls.color(name: string?, offset: number?): Color3
+	if name == "Rainbow" then
+		return Theme.rainbow(offset)
+	end
 	for _, entry in controls.colors do
 		if entry.name == name then
 			return entry.color
 		end
 	end
 	return controls.colors[1].color
+end
+
+-- Hues of the rainbow, for gradients (swatches, rainbow lines).
+function controls.rainbowSequence(): ColorSequence
+	local keys = {}
+	for i = 0, 6 do
+		table.insert(keys, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 0.62, 1)))
+	end
+	return ColorSequence.new(keys)
+end
+
+-- Runs `fn` whenever the theme changes, for as long as `owner` exists.
+local function onTheme(owner: Instance, fn: () -> ())
+	local connection = Theme.Changed:Connect(fn)
+	owner.Destroying:Connect(function()
+		connection:Disconnect()
+	end)
 end
 
 local function label(parent: Instance, text: string, props: { [string]: any }?): TextLabel
@@ -88,39 +111,71 @@ function controls.press(button: GuiButton)
 	button.MouseLeave:Connect(release)
 end
 
--- A pill switch: white track and dark knob when on, dark track and grey knob when off.
+-- A pill switch: accent track and dark knob when on, dark track and grey knob when off. The knob rests against
+-- the side it's on (anchored there), so pressing stretches it toward the other side and it never leaves the
+-- track; flipping glides it across from that edge.
+local SWITCH_W, SWITCH_H, KNOB, PAD = 36, 20, 14, 3
 function controls.switch(parent: Instance, value: boolean, onChange: (boolean) -> ())
 	local state = value
 	local track = kit.new("TextButton", {
 		Name = "Switch",
-		Size = UDim2.fromOffset(34, 20),
+		Size = UDim2.fromOffset(SWITCH_W, SWITCH_H),
 		BackgroundColor3 = Theme.raised,
 		Parent = parent,
 	}, { kit.round() })
 	local knob = kit.new("Frame", {
 		Name = "Knob",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 3, 0.5, 0),
-		Size = UDim2.fromOffset(14, 14),
+		Size = UDim2.fromOffset(KNOB, KNOB),
 		BackgroundColor3 = Theme.muted,
 		Parent = track,
 	}, { kit.round() })
 
+	local pressed = false
+	local hovering = false
+	local function rest(): (Vector2, UDim2)
+		if state then
+			return Vector2.new(1, 0.5), UDim2.new(1, -PAD, 0.5, 0)
+		end
+		return Vector2.new(0, 0.5), UDim2.new(0, PAD, 0.5, 0)
+	end
+	local function knobWidth(): number
+		return if pressed then KNOB + 4 else KNOB
+	end
+	local function colors(): ({ [string]: any }, { [string]: any })
+		local trackColor = if state then Theme.accent elseif hovering then Theme.raised:Lerp(Theme.muted, 0.18) else Theme.raised
+		return { BackgroundColor3 = trackColor }, { BackgroundColor3 = if state then Theme.onAccent else Theme.muted }
+	end
+
 	local function render(instant: boolean?)
-		local trackGoal = { BackgroundColor3 = if state then Theme.text else Theme.raised }
-		local knobGoal = {
-			Position = if state then UDim2.new(1, -17, 0.5, 0) else UDim2.new(0, 3, 0.5, 0),
-			BackgroundColor3 = if state then Theme.bg else Theme.muted,
-		}
+		local anchor, position = rest()
+		local trackGoal, knobGoal = colors()
 		if instant then
+			knob.AnchorPoint = anchor
+			knob.Position = position
+			knob.Size = UDim2.fromOffset(knobWidth(), KNOB)
 			anim.set(track, trackGoal)
 			anim.set(knob, knobGoal)
-		else
-			anim.to(track, trackGoal, anim.ease())
-			anim.to(knob, knobGoal, anim.ease())
+			return
 		end
+		-- Re-anchor to the side it's going to without moving it, then glide there.
+		if knob.AnchorPoint ~= anchor then
+			local x = knob.AbsolutePosition.X - track.AbsolutePosition.X
+			local scale = math.max(track.AbsoluteSize.X / SWITCH_W, 0.01)
+			local width = knob.Size.X.Offset
+			knob.AnchorPoint = anchor
+			knob.Position = UDim2.new(0, x / scale + anchor.X * width, 0.5, 0)
+		end
+		knobGoal.Position = position
+		knobGoal.Size = UDim2.fromOffset(knobWidth(), KNOB)
+		anim.to(track, trackGoal, anim.ease())
+		anim.to(knob, { BackgroundColor3 = knobGoal.BackgroundColor3 }, anim.ease())
+		-- A little overshoot, like a spring (3 px of track either side leaves room for it).
+		anim.to(knob, { Position = knobGoal.Position, Size = knobGoal.Size }, TweenInfo.new(if anim.reduced then 0.04 else 0.38, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 	end
 	render(true)
+	onTheme(track, function()
+		render(true)
+	end)
 
 	track.MouseButton1Click:Connect(function()
 		state = not state
@@ -128,20 +183,34 @@ function controls.switch(parent: Instance, value: boolean, onChange: (boolean) -
 		onChange(state)
 	end)
 	track.MouseButton1Down:Connect(function()
-		anim.to(knob, { Size = UDim2.fromOffset(17, 14) }, anim.fast())
+		pressed = true
+		anim.to(knob, { Size = UDim2.fromOffset(knobWidth(), KNOB) }, anim.fast())
 	end)
 	local function release()
-		anim.to(knob, { Size = UDim2.fromOffset(14, 14) }, anim.fast())
+		if pressed then
+			pressed = false
+			anim.to(knob, { Size = UDim2.fromOffset(knobWidth(), KNOB) }, anim.fast())
+		end
 	end
 	track.MouseButton1Up:Connect(release)
-	track.MouseLeave:Connect(release)
+	track.MouseEnter:Connect(function()
+		hovering = true
+		if not state then
+			anim.to(track, (colors()), anim.fast())
+		end
+	end)
+	track.MouseLeave:Connect(function()
+		hovering = false
+		release()
+		anim.to(track, (colors()), anim.fast())
+	end)
 
 	return {
 		Instance = track,
-		Set = function(v: boolean)
+		Set = function(v: boolean, instant: boolean?)
 			if v ~= state then
 				state = v
-				render()
+				render(instant)
 			end
 		end,
 	}
@@ -149,7 +218,7 @@ end
 
 function controls.toggleRow(parent: Instance, order: number, text: string, value: boolean, onChange: (boolean) -> ())
 	local r = row(parent, 28, order)
-	label(r, text, { Size = UDim2.new(1, -50, 1, 0) })
+	label(r, text, { Size = UDim2.new(1, -52, 1, 0) })
 	local switch = controls.switch(r, value, onChange)
 	switch.Instance.AnchorPoint = Vector2.new(1, 0.5)
 	switch.Instance.Position = UDim2.new(1, 0, 0.5, 0)
@@ -184,18 +253,18 @@ function controls.slider(parent: Instance, order: number, setting: any, value: n
 	local fill = kit.new("Frame", {
 		Name = "Fill",
 		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = Theme.text,
 		Parent = track,
 	}, { kit.round() })
+	Theme.bindAccent(fill, "BackgroundColor3")
 	local knob = kit.new("Frame", {
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
 		Size = UDim2.fromOffset(12, 12),
-		BackgroundColor3 = Theme.text,
 		ZIndex = 2,
 		Parent = track,
 	}, { kit.round(), kit.stroke(0, Theme.bg, 2) })
+	Theme.bindAccent(knob, "BackgroundColor3")
 	local hit = kit.new("TextButton", {
 		Name = "Hit",
 		BackgroundTransparency = 1,
@@ -438,7 +507,7 @@ function controls.popover(anchor: GuiObject, items: { any }, chosen: any, onPick
 			Position = UDim2.fromOffset(10, 0),
 			Size = UDim2.new(1, -40, 1, 0),
 			RichText = true,
-			Text = if item.sub then `{item.label}  <font color="#62647a">{item.sub}</font>` else item.label,
+			Text = if item.sub then `{item.label}  <font color="{Theme.hex(Theme.faint)}">{item.sub}</font>` else item.label,
 			TextSize = 12.5,
 			TextColor3 = if selected then Theme.text else Theme.muted,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -572,26 +641,27 @@ function controls.choice(parent: Instance, order: number, setting: any, value: s
 		for _, option in options do
 			width += kit.textWidth(option, 12) + 22
 		end
-		if width < 230 then
+		if width < 200 then
 			return controls.segmented(parent, order, setting, value, onChange)
 		end
 	end
 	return controls.dropdown(parent, order, setting, value, onChange)
 end
 
--- Colour swatches; the chosen one gets a ring.
+-- Colour swatches; the chosen one gets a ring. The last one is the rainbow.
 function controls.swatches(parent: Instance, order: number, setting: any, value: string, onChange: (string) -> ())
 	local list = controls.colors
+	local CELL = 20
 	local r = row(parent, 30, order)
-	label(r, setting.label, { Size = UDim2.new(1, -(#list * 22), 1, 0) })
+	label(r, setting.label, { Size = UDim2.new(1, -(#list * CELL) - 6, 1, 0) })
 	local holder = kit.new("Frame", {
 		Name = "Swatches",
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(#list * 22, 22),
+		Size = UDim2.fromOffset(#list * CELL, 22),
 		BackgroundTransparency = 1,
 		Parent = r,
-	}, { kit.list(4, true, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center) })
+	}, { kit.list(2, true, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Center) })
 	local current = value
 	local rings: { [string]: UIStroke } = {}
 	local dots: { [string]: TextButton } = {}
@@ -600,21 +670,29 @@ function controls.swatches(parent: Instance, order: number, setting: any, value:
 			local chosen = name == current
 			local info = if instant then anim.instant() else anim.fast()
 			anim.to(ring, { Transparency = if chosen then 0 else 1 }, info)
-			anim.to(dots[name], { Size = if chosen then UDim2.fromOffset(12, 12) else UDim2.fromOffset(16, 16) }, info)
+			anim.to(dots[name], { Size = if chosen then UDim2.fromOffset(10, 10) else UDim2.fromOffset(14, 14) }, info)
 		end
 	end
 	for i, entry in list do
-		local cell = kit.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(18, 18), LayoutOrder = i, Parent = holder })
+		local cell = kit.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(CELL - 2, CELL - 2), LayoutOrder = i, Parent = holder })
 		local ring = kit.stroke(1, Theme.text, 1.5)
 		kit.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = cell }, { kit.round(), ring })
 		local dot = kit.new("TextButton", {
 			Name = entry.name,
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(16, 16),
+			Size = UDim2.fromOffset(14, 14),
 			BackgroundColor3 = entry.color,
 			Parent = cell,
 		}, { kit.round() })
+		-- Swatches are the colours themselves: a theme change mustn't repaint them.
+		dot:SetAttribute("VeilKeepColor", true)
+		if entry.rainbow then
+			local gradient = Instance.new("UIGradient")
+			gradient.Color = controls.rainbowSequence()
+			gradient.Rotation = 45
+			gradient.Parent = dot
+		end
 		rings[entry.name] = ring
 		dots[entry.name] = dot
 		dot.MouseButton1Click:Connect(function()
@@ -991,6 +1069,81 @@ function controls.playerList(parent: Instance, order: number, m: any, setting: a
 			end
 		end,
 	}
+end
+
+-- A small "i" after a setting's label; hovering it shows `text` in a tooltip (instead of a line of small print
+-- under every setting).
+function controls.hint(rowInstance: Instance, labelText: string, text: string)
+	local labelObject = rowInstance:FindFirstChild("Label")
+	if not labelObject or not labelObject:IsA("TextLabel") then
+		return
+	end
+	local l = labelObject :: TextLabel
+	local width = kit.textWidth(labelText, l.TextSize)
+	local glyph = kit.icon(l.Parent, "circle-i", 14, Theme.faint)
+	glyph.AnchorPoint = Vector2.new(0, 0.5)
+	local y = l.Position.Y.Offset + (if l.Size.Y.Scale > 0 then 0 else l.Size.Y.Offset / 2)
+	glyph.Position = if l.Size.Y.Scale > 0 then UDim2.new(0, width + 6, 0.5, 0) else UDim2.fromOffset(width + 6, y)
+	local tip: Frame? = nil
+	local serial = 0
+	local function hide()
+		serial += 1
+		local t = tip
+		tip = nil
+		anim.to(glyph, { TextColor3 = Theme.faint }, anim.fast())
+		if t then
+			anim.fade(t, false, anim.fast())
+			task.delay(0.15, function()
+				t:Destroy()
+			end)
+		end
+	end
+	glyph.MouseEnter:Connect(function()
+		serial += 1
+		local mine = serial
+		anim.to(glyph, { TextColor3 = Theme.text }, anim.fast())
+		task.delay(0.12, function()
+			local overlay = controls.overlay
+			if mine ~= serial or not overlay or tip then
+				return
+			end
+			local scale = 1
+			local holder = overlay:FindFirstAncestor("Holder")
+			local uiScale = if holder then holder:FindFirstChildOfClass("UIScale") else nil
+			if uiScale then
+				scale = math.max(uiScale.Scale, 0.01)
+			end
+			local at = (glyph.AbsolutePosition - overlay.AbsolutePosition) / scale
+			local box = kit.new("Frame", {
+				Name = "Tip",
+				Position = UDim2.fromOffset(math.min(at.X - 12, overlay.AbsoluteSize.X / scale - 270), at.Y + 22),
+				Size = UDim2.fromOffset(250, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundColor3 = Theme.surface2,
+				ZIndex = 60,
+				Parent = overlay,
+			}, { kit.corner(8), kit.stroke(0.86), kit.pad(10, 10, 8, 8) })
+			kit.new("TextLabel", {
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				Text = text,
+				TextSize = 12,
+				TextColor3 = Theme.muted,
+				TextWrapped = true,
+				FontFace = Theme.fonts.regular,
+				ZIndex = 61,
+				Parent = box,
+			})
+			tip = box
+			local rest = box.Position
+			box.Position = rest + UDim2.fromOffset(0, -4)
+			anim.hide(box)
+			anim.fade(box, true, anim.fast())
+			anim.to(box, { Position = rest }, anim.ease())
+		end)
+	end)
+	glyph.MouseLeave:Connect(hide)
+	glyph.Destroying:Connect(hide)
 end
 
 -- Names of the other players, for "players" settings.

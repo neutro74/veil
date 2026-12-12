@@ -16,7 +16,8 @@ end
 
 return Registry.define({
 	name = "Freecam",
-	category = "Render",
+	category = "Visuals",
+	group = "Camera",
 	icon = "video-camera",
 	description = "Fly the camera freely. Right mouse to look, E and Q up and down, scroll for speed.",
 	settings = {

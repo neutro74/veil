@@ -12,6 +12,7 @@ end
 return Registry.define({
 	name = "Invisible Parts",
 	category = "World",
+	group = "Map",
 	icon = "eye",
 	description = "Show the map's invisible walls and triggers, or take them away.",
 	settings = {

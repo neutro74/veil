@@ -45,8 +45,8 @@ return Registry.define({
 		kit.new("TextLabel", {
 			Position = UDim2.fromOffset(PAD + 2, 4),
 			Size = UDim2.new(1, -PAD * 2, 0, HEAD - 4),
-			Text = "ACTIVE",
-			TextSize = 10.5,
+			Text = "On",
+			TextSize = 12,
 			TextColor3 = Theme.faint,
 			FontFace = Theme.fonts.semibold,
 			Parent = header,

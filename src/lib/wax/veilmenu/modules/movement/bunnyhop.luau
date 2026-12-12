@@ -7,6 +7,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Bunny Hop",
 	category = "Movement",
+	group = "Moving",
 	icon = "two-arrows-down-and-up",
 	description = "Jump the moment you land while moving, and pick up speed in the air.",
 	settings = {

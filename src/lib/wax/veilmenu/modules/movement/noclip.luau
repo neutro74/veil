@@ -7,6 +7,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Noclip",
 	category = "Movement",
+	group = "Moving",
 	icon = "square-dashed-person-standing",
 	key = "N",
 	description = "Walk through walls.",

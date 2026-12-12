@@ -9,6 +9,7 @@ local util = require("../../core/util")
 return Registry.define({
 	name = "Click Delete",
 	category = "World",
+	group = "Map",
 	icon = "trash-can",
 	description = "Hold Ctrl and click a part to remove it on your screen. Ctrl+Z undoes.",
 	settings = {

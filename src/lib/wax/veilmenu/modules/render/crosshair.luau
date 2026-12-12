@@ -9,7 +9,8 @@ local controls = require("../../ui/controls")
 
 return Registry.define({
 	name = "Crosshair",
-	category = "Render",
+	category = "Visuals",
+	group = "You",
 	icon = "crosshairs",
 	persist = true,
 	description = "A clean crosshair in the middle of the screen.",

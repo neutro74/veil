@@ -6,7 +6,8 @@ local util = require("../../core/util")
 
 return Registry.define({
 	name = "Camera",
-	category = "Render",
+	category = "Visuals",
+	group = "Camera",
 	icon = "photo-camera",
 	persist = true,
 	description = "Field of view, zoom distance, and third person in first-person games.",

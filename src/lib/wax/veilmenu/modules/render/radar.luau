@@ -18,7 +18,8 @@ local CORNERS: { [string]: { any } } = {
 
 return Registry.define({
 	name = "Radar",
-	category = "Render",
+	category = "Visuals",
+	group = "Players",
 	icon = "compass",
 	persist = true,
 	description = "A mini-map of the players around you.",

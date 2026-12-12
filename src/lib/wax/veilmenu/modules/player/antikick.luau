@@ -50,7 +50,8 @@ end
 
 return Registry.define({
 	name = "Anti Kick",
-	category = "Player",
+	category = "Character",
+	group = "Protection",
 	icon = "shield-lock",
 	persist = true,
 	description = "Ignore kicks and teleports from the game's own client scripts.",

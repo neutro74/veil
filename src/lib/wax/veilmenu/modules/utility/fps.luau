@@ -6,6 +6,7 @@ local env = require("../../core/env")
 return Registry.define({
 	name = "FPS Cap",
 	category = "Utility",
+	group = "Client",
 	icon = "speedometer",
 	description = "Caps the client's frame rate. Lower is cooler; higher is smoother.",
 	settings = {

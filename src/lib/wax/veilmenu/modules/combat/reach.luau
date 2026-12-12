@@ -8,6 +8,7 @@ local hud = require("../../ui/hud")
 return Registry.define({
 	name = "Reach",
 	category = "Combat",
+	group = "Melee",
 	icon = "arrow-up-from-line",
 	description = "Longer melee reach: your tool's handle stretches out in front of you.",
 	settings = {

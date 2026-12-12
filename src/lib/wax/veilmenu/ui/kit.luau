@@ -5,13 +5,21 @@ local Theme = require("../core/theme")
 
 local kit = {}
 
+-- Colours are filled in per call from the theme in use (it can change while the menu runs).
+local COLORS: { [string]: { [string]: string } } = {
+	Frame = { BackgroundColor3 = "surface" },
+	ScrollingFrame = { ScrollBarImageColor3 = "muted" },
+	TextLabel = { TextColor3 = "text" },
+	TextButton = { TextColor3 = "text", BackgroundColor3 = "surface2" },
+	TextBox = { TextColor3 = "text", PlaceholderColor3 = "faint", BackgroundColor3 = "surface" },
+}
+
 local DEFAULTS: { [string]: { [string]: any } } = {
-	Frame = { BorderSizePixel = 0, BackgroundColor3 = Theme.surface },
+	Frame = { BorderSizePixel = 0 },
 	ScrollingFrame = {
 		BorderSizePixel = 0,
 		BackgroundTransparency = 1,
 		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = Theme.muted,
 		ScrollBarImageTransparency = 0.7,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		CanvasSize = UDim2.new(),
@@ -22,7 +30,6 @@ local DEFAULTS: { [string]: { [string]: any } } = {
 		BorderSizePixel = 0,
 		BackgroundTransparency = 1,
 		FontFace = Theme.fonts.medium,
-		TextColor3 = Theme.text,
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -32,19 +39,14 @@ local DEFAULTS: { [string]: { [string]: any } } = {
 		AutoButtonColor = false,
 		Text = "",
 		FontFace = Theme.fonts.medium,
-		TextColor3 = Theme.text,
 		TextSize = 14,
-		BackgroundColor3 = Theme.surface2,
 	},
 	TextBox = {
 		BorderSizePixel = 0,
 		ClearTextOnFocus = false,
 		FontFace = Theme.fonts.medium,
-		TextColor3 = Theme.text,
-		PlaceholderColor3 = Theme.faint,
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		BackgroundColor3 = Theme.surface,
 	},
 	ImageLabel = { BorderSizePixel = 0, BackgroundTransparency = 1 },
 }
@@ -57,6 +59,12 @@ function kit.new(class: string, props: { [string]: any }?, children: { any }?): 
 	if defaults then
 		for key, value in defaults do
 			object[key] = value
+		end
+	end
+	local colors = COLORS[class]
+	if colors then
+		for key, role in colors do
+			object[key] = Theme[role]
 		end
 	end
 	local parent: Instance? = nil
