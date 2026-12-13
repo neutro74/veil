@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 
 local Registry = require("../../core/registry")
 local util = require("../../core/util")
+local npcs = require("../../core/npcs")
 local hud = require("../../ui/hud")
 local kit = require("../../ui/kit")
 local Theme = require("../../core/theme")
@@ -25,6 +26,7 @@ return Registry.define({
 		return if self.count then tostring(self.count) else nil
 	end,
 	enable = function(self: any, maid: any)
+		maid:Give(npcs.use())
 		local live: { [Model]: { Instance } } = {}
 		local function isPlayer(model: Model): boolean
 			return Players:GetPlayerFromCharacter(model) ~= nil
@@ -42,7 +44,7 @@ return Registry.define({
 			while self.enabled and self.maid == maid do
 				local seen: { [Model]: boolean } = {}
 				local n = 0
-				for _, humanoid in workspace:GetDescendants() do
+				for _, humanoid in npcs.humanoids() do
 					if not humanoid:IsA("Humanoid") then
 						continue
 					end

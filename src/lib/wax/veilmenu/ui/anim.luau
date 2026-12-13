@@ -124,6 +124,72 @@ function anim.fade(root: Instance, visible: boolean, tweenInfo: TweenInfo?)
 	end
 end
 
+-- What a person can actually see in a tree: hidden branches are skipped, and inside a scrolling list only the
+-- children that sit in its view. Fading a whole window object by object meant thousands of tweens (every
+-- page and every row, seen or not) each time it opened or closed; this keeps it to what's on screen.
+local function overlaps(a: GuiObject, b: GuiObject): boolean
+	local ap, as_ = a.AbsolutePosition, a.AbsoluteSize
+	local bp, bs = b.AbsolutePosition, b.AbsoluteSize
+	return ap.X < bp.X + bs.X and ap.X + as_.X > bp.X and ap.Y < bp.Y + bs.Y and ap.Y + as_.Y > bp.Y
+end
+function anim.visible(root: Instance): { Instance }
+	local out: { Instance } = {}
+	local function walk(object: Instance, scroller: GuiObject?)
+		if object:IsA("GuiObject") then
+			local gui = object :: any
+			if not gui.Visible then
+				return
+			end
+			if scroller and not overlaps(gui, scroller) then
+				return
+			end
+		end
+		table.insert(out, object)
+		local inner = if object:IsA("ScrollingFrame") then object :: GuiObject else nil
+		for _, child in object:GetChildren() do
+			walk(child, inner)
+		end
+	end
+	walk(root, nil)
+	return out
+end
+
+-- The same as fade / hide, for a list from anim.visible.
+function anim.fadeList(objects: { Instance }, visible: boolean, tweenInfo: TweenInfo?)
+	local ti = tweenInfo or anim.ease()
+	for _, object in objects do
+		local saved = remember(object)
+		if saved then
+			local goal = {}
+			for prop, value in saved do
+				goal[prop] = if visible then value else 1
+			end
+			TweenService:Create(object, ti, goal):Play()
+		end
+	end
+end
+function anim.hideList(objects: { Instance })
+	for _, object in objects do
+		local saved = remember(object)
+		if saved then
+			for prop in saved do
+				(object :: any)[prop] = 1
+			end
+		end
+	end
+end
+-- Puts a list back to its resting look at once (after it faded out of a window that is now hidden).
+function anim.restoreList(objects: { Instance })
+	for _, object in objects do
+		local saved = remember(object)
+		if saved then
+			for prop, value in saved do
+				(object :: any)[prop] = value
+			end
+		end
+	end
+end
+
 -- Sets a tree fully transparent at once (before a fadeIn).
 function anim.hide(root: Instance)
 	local objects = root:GetDescendants()

@@ -28,11 +28,18 @@ if rawget(E, '__WAXFS_RAW') then return 'hooked' end
 local raw = { writefile = writefile, appendfile = appendfile, delfile = delfile, delfolder = delfolder, readfile = readfile }
 rawset(E, '__WAXFS_RAW', raw)
 local serial, pending = 0, {}
-local function hex(s) return (s:gsub('.', function(c) return string.format('%02x', string.byte(c)) end)) end
+-- A lookup table, not a function per byte: a big config saved in one go used to stall the game for a moment.
+local HEX = {}
+for i = 0, 255 do HEX[string.char(i)] = string.format('%02x', i) end
+local function hex(s) return (s:gsub('.', HEX)) end
+local last = {}
 local function report(path)
   pending[path] = nil
   local ok, data = pcall(raw.readfile, path)
   if not ok or type(data) ~= 'string' then return end
+  -- Saved again with nothing changed: nothing to send.
+  if last[path] == data then return end
+  last[path] = data
   serial = serial + 1
   local h = hex(data)
   local n = math.max(1, math.ceil(#h / 1600))
@@ -47,7 +54,7 @@ local function queue(path)
 end
 rawset(E, 'writefile', function(p, d) raw.writefile(p, d); queue(p) end)
 if type(raw.appendfile) == 'function' then rawset(E, 'appendfile', function(p, d) raw.appendfile(p, d); queue(p) end) end
-if type(raw.delfile) == 'function' then rawset(E, 'delfile', function(p) raw.delfile(p); warn('WAXFSD', hex(tostring(p))) end) end
+if type(raw.delfile) == 'function' then rawset(E, 'delfile', function(p) raw.delfile(p); last[tostring(p)] = nil; warn('WAXFSD', hex(tostring(p))) end) end
 if type(raw.delfolder) == 'function' then rawset(E, 'delfolder', function(p) raw.delfolder(p); warn('WAXFSD', hex(tostring(p) .. '/')) end) end
 return 'hooked'
 `;

@@ -159,12 +159,23 @@ return Registry.define({
 				panel.Size = UDim2.fromOffset(width, height)
 				anim.hide(panel)
 				anim.fade(panel, true, anim.ease())
-			else
+				for _, row in list do
+					row.faded = false
+				end
+			elseif panel.Size ~= UDim2.fromOffset(width, height) then
 				anim.to(panel, { Size = UDim2.fromOffset(width, height) }, anim.slow())
 			end
 			for i, row in list do
-				anim.to(row.frame, { Position = UDim2.fromOffset(0, top() + (i - 1) * ROW) }, anim.slow())
-				anim.fade(row.frame, true, anim.ease())
+				local goal = UDim2.fromOffset(0, top() + (i - 1) * ROW)
+				if row.goal ~= goal then
+					row.goal = goal
+					anim.to(row.frame, { Position = goal }, anim.slow())
+				end
+				-- Only new rows fade in; the rest are already showing.
+				if not row.faded then
+					row.faded = true
+					anim.fade(row.frame, true, anim.ease())
+				end
 			end
 		end
 
@@ -203,9 +214,19 @@ return Registry.define({
 		end
 		place()
 		sync()
+		-- Dragging a slider changes a setting every frame: sync once, a moment after the burst.
+		local queued = false
 		maid:Give(Registry.Changed:Connect(function(_m, what)
-			if what == "enabled" or what == "setting" then
+			if what == "enabled" then
 				sync()
+			elseif what == "setting" and not queued then
+				queued = true
+				task.delay(0.15, function()
+					queued = false
+					if self.enabled then
+						sync()
+					end
+				end)
 			end
 		end))
 		-- Details that change by themselves (player counts, freecam speed).

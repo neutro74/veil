@@ -2,11 +2,11 @@
 -- Mobs: the PvE side of combat. NPC Aim keeps the camera on the nearest monster's head while you hold a key; Mob
 -- Aura swings your tool at any monster in reach; Mob Farm goes to the nearest monster, fights it until it's
 -- dead, then the next.
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Registry = require("../../core/registry")
 local util = require("../../core/util")
+local npcs = require("../../core/npcs")
 
 local mobs = {}
 
@@ -17,17 +17,15 @@ function mobs.list(range: number, name: string?): { Model }
 		return {}
 	end
 	local found = {}
-	for _, h in workspace:GetDescendants() do
-		if h:IsA("Humanoid") and h.Health > 0 then
-			local model = h.Parent
-			if model and model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
-				local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
-				if root and (root.Position - me.Position).Magnitude <= range and (not name or name == "" or model.Name:lower():find(name:lower(), 1, true)) then
-					table.insert(found, { model = model, d = (root.Position - me.Position).Magnitude })
-				end
+	local wanted = if name and name ~= "" then name:lower() else nil
+	npcs.each(function(model, h)
+		if h.Health > 0 then
+			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+			if root and root:IsA("BasePart") and (root.Position - me.Position).Magnitude <= range and (not wanted or model.Name:lower():find(wanted, 1, true)) then
+				table.insert(found, { model = model, d = (root.Position - me.Position).Magnitude })
 			end
 		end
-	end
+	end)
 	table.sort(found, function(a, b)
 		return a.d < b.d
 	end)
@@ -71,6 +69,7 @@ local aim = Registry.define({
 		{ id = "smooth", kind = "slider", label = "Smoothing", default = 0.25, min = 0, max = 0.9, step = 0.05 },
 	} :: { any },
 	enable = function(self: any, maid: any)
+		maid:Give(npcs.use())
 		maid:Give(RunService.RenderStepped:Connect(function()
 			local key = self:Get("hold")
 			local held = if key == "MouseButton2" then UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
@@ -101,6 +100,7 @@ local aura = Registry.define({
 		{ id = "rate", kind = "slider", label = "Swings per second", default = 6, min = 1, max = 20, step = 1 },
 	} :: { any },
 	enable = function(self: any, maid: any)
+		maid:Give(npcs.use())
 		local last = 0
 		maid:Give(RunService.Heartbeat:Connect(function()
 			if os.clock() - last < 1 / self:Get("rate") then
@@ -133,6 +133,7 @@ local farm = Registry.define({
 		return self.current
 	end,
 	enable = function(self: any, maid: any)
+		maid:Give(npcs.use())
 		local last = 0
 		maid:Give(RunService.Heartbeat:Connect(function()
 			local target = mobs.list(self:Get("range"), self:Get("name"))[1]

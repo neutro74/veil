@@ -182,9 +182,9 @@ return Registry.define({
 		end
 		maid:Give(Players.PlayerRemoving:Connect(drop))
 
-		-- Which limbs can the camera see? Ten times a second per player is plenty.
+		-- Which limbs can the camera see? Five times a second per player is plenty.
 		local function refreshSight(e: any, character: Model, now: number)
-			if now - e.sightAt < 0.1 then
+			if now - e.sightAt < 0.2 then
 				return
 			end
 			e.sightAt = now

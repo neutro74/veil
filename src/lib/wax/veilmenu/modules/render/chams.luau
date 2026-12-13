@@ -185,14 +185,21 @@ return Registry.define({
 				if mine then
 					table.insert(ignore, mine)
 				end
-				local anySeen = false
-				for _, part in character:GetChildren() do
-					if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-						local seen = util.canSee(part :: BasePart, ignore)
-						entry.sight[part.Name] = seen
-						anySeen = anySeen or seen
+				-- Rays four times a second (the colours still update ten times).
+				local now = os.clock()
+				if now - entry.sightAt >= 0.25 then
+					entry.sightAt = now
+					local any = false
+					for _, part in character:GetChildren() do
+						if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+							local seen = util.canSee(part :: BasePart, ignore)
+							entry.sight[part.Name] = seen
+							any = any or seen
+						end
 					end
+					entry.anySeen = any
 				end
+				local anySeen = entry.anySeen == true
 				local color = team or (if anySeen then visibleColor else hiddenColor)
 				for _, pair in entry.shells do
 					pair.shell.Color = team or visibleColor

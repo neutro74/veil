@@ -214,10 +214,25 @@ end
 -- character, the target's own character, the menu's own parts). Glass and invisible walls don't block.
 local sight = RaycastParams.new()
 sight.FilterType = Enum.RaycastFilterType.Exclude
+local sightIgnore: { Instance } = {}
 function util.canSee(part: BasePart, ignore: { Instance }): boolean
 	local origin = util.camera().CFrame.Position
 	local target = part.Position
-	sight.FilterDescendantsInstances = ignore
+	-- Handing Roblox a new filter list is the slow part of a ray: only do it when the list changed.
+	local same = #ignore == #sightIgnore
+	if same then
+		for i, v in ignore do
+			if sightIgnore[i] ~= v then
+				same = false
+				break
+			end
+		end
+	end
+	if not same then
+		table.clear(sightIgnore)
+		table.move(ignore, 1, #ignore, 1, sightIgnore)
+		sight.FilterDescendantsInstances = ignore
+	end
 	for _ = 1, 4 do
 		local hit = workspace:Raycast(origin, target - origin, sight)
 		if not hit then

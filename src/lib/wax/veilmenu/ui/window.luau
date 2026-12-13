@@ -1102,7 +1102,7 @@ local function runSearch(raw: string)
 		end
 		return
 	end
-	-- Fresh rows each time (there are under a hundred modules).
+	-- Fresh rows each time (at most MAX_HITS of them).
 	for _, child in searchPage.frame:GetChildren() do
 		if child:IsA("GuiObject") and child ~= searchPage.empty then
 			child:Destroy()
@@ -1121,6 +1121,11 @@ local function runSearch(raw: string)
 		end
 		return a.order < b.order
 	end)
+	-- Building a row is a few dozen instances: a one-letter search matched nearly everything and built them all.
+	local MAX_HITS = 40
+	for i = #hits, MAX_HITS + 1, -1 do
+		hits[i] = nil
+	end
 	searchPage.results = hits
 	for i, hit in hits do
 		local r = moduleRow(hit.m, searchPage.frame, i, labelOf(hit.m, hit.focus), hit.focus)
@@ -1337,7 +1342,7 @@ local function buildSidebar(parent: Instance)
 			runSearch("")
 			return
 		end
-		task.delay(0.06, function()
+		task.delay(0.12, function()
 			if mine == typed then
 				runSearch(box.Text)
 			end
@@ -1454,7 +1459,11 @@ local function buildSidebar(parent: Instance)
 	end
 
 	-- Where the highlight goes: over the chosen row, wherever the list has scrolled or opened to.
+	local lastHeight = -1
 	maid:Give(RunService.RenderStepped:Connect(function()
+		if not Window.visible then
+			return
+		end
 		local item = navItems[current]
 		local visible = item ~= nil and current ~= "Settings" and item.frame.AbsoluteSize.Y > 0
 		if item and visible then
@@ -1466,9 +1475,15 @@ local function buildSidebar(parent: Instance)
 			local clipped = item.key:sub(1, 5) == "game:" and (children.AbsoluteSize.Y < (item.frame.AbsolutePosition.Y - children.AbsolutePosition.Y + item.frame.AbsoluteSize.Y * 0.6))
 			visible = not clipped
 			local goal = UDim2.fromOffset(0, y)
-			highlight.Size = UDim2.new(1, 0, 0, item.frame.AbsoluteSize.Y / scale)
+			local height = item.frame.AbsoluteSize.Y / scale
+			if height ~= lastHeight then
+				lastHeight = height
+				highlight.Size = UDim2.new(1, 0, 0, height)
+			end
 			if os.clock() > (Window.navTweenUntil or 0) then
-				highlight.Position = goal
+				if highlight.Position ~= goal then
+					highlight.Position = goal
+				end
 			elseif Window.navGoal ~= goal then
 				Window.navGoal = goal
 				anim.to(highlight, { Position = goal }, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, 0))
@@ -2244,6 +2259,7 @@ end
 
 -- Opens or closes with a scale-and-fade, and the blur behind.
 local animSerial = 0
+local closing: { Instance }? = nil
 function Window.setVisible(visible: boolean)
 	local box, scale = holder, uiScale
 	if not box or not scale or not panel or visible == Window.visible then
@@ -2255,12 +2271,18 @@ function Window.setVisible(visible: boolean)
 	fitScale()
 	local target = scale.Scale
 	if visible then
+		-- A close still finishing: put what it faded back first, so nothing it touched stays clear.
+		if closing then
+			anim.restoreList(closing)
+			closing = nil
+		end
 		box.Visible = true
-		anim.hide(box)
+		local seen = anim.visible(box)
+		anim.hideList(seen)
 		scale.Scale = target * 0.94
 		local home_ = resting
 		box.Position = home_ + UDim2.fromOffset(0, 12)
-		anim.fade(box, true, anim.ease())
+		anim.fadeList(seen, true, anim.ease())
 		anim.to(scale, { Scale = target }, anim.slow())
 		anim.to(box, { Position = home_ }, anim.slow())
 		if current == "Home" then
@@ -2283,7 +2305,9 @@ function Window.setVisible(visible: boolean)
 		-- Leave the way it came: fade, shrink a little and sink a few pixels, then put everything back for next time.
 		local home_ = resting
 		local out = TweenInfo.new(if anim.reduced then 0.04 else 0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-		anim.fade(box, false, out)
+		local seen = anim.visible(box)
+		closing = seen
+		anim.fadeList(seen, false, out)
 		anim.to(scale, { Scale = target * 0.93 }, out)
 		anim.to(box, { Position = home_ + UDim2.fromOffset(0, 12) }, out)
 		task.delay(0.28, function()
@@ -2291,6 +2315,10 @@ function Window.setVisible(visible: boolean)
 				box.Visible = false
 				box.Position = home_
 				scale.Scale = target
+				if closing == seen then
+					anim.restoreList(seen)
+					closing = nil
+				end
 			end
 		end)
 	end
